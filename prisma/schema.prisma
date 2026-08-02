@@ -1,0 +1,159 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Workspace {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  plan      String   @default("FREE") // FREE, PRO, ENTERPRISE
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users       User[]
+  feedbacks   Feedback[]
+  themes      Theme[]
+  reports     Report[]
+  auditLogs   AuditLog[]
+  invitations Invitation[]
+}
+
+model User {
+  id                   String    @id @default(uuid())
+  name                 String
+  email                String    @unique
+  passwordHash         String
+  role                 String    @default("ADMIN") // ADMIN, ANALYST, VIEWER
+  workspaceId          String
+  resetPasswordToken   String?
+  resetPasswordExpires DateTime?
+  lastActiveAt         DateTime?
+  createdAt            DateTime  @default(now())
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  reports     Report[]
+  auditLogs   AuditLog[]
+  invitations Invitation[] @relation("InvitedBy")
+
+  @@index([workspaceId])
+  @@index([resetPasswordToken])
+}
+
+model Feedback {
+  id             String   @id @default(uuid())
+  content        String
+  channel        String
+  sourceRef      String?
+  customerLabel  String?
+  company        String?
+  country        String?
+  priority       String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  tags           String   @default("[]")
+  sentiment      String   @default("NEU") // POS, NEU, NEG
+  sentimentScore Float    @default(0.0)
+  status         String   @default("NEW") // NEW, REVIEWED, ACTIONED
+  featureArea    String?
+  rationale      String?
+  workspaceId    String
+  createdAt      DateTime @default(now())
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  themes    FeedbackTheme[]
+  embedding Embedding?
+
+  @@index([workspaceId])
+  @@index([workspaceId, sentiment])
+  @@index([workspaceId, status])
+  @@index([workspaceId, createdAt])
+}
+
+model Theme {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  feedbacks FeedbackTheme[]
+
+  @@index([workspaceId])
+}
+
+model FeedbackTheme {
+  id         String @id @default(uuid())
+  feedbackId String
+  themeId    String
+  confidence Float  @default(0.9)
+
+  feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  theme    Theme    @relation(fields: [themeId], references: [id], onDelete: Cascade)
+
+  @@unique([feedbackId, themeId])
+  @@index([themeId])
+  @@index([feedbackId])
+}
+
+model Embedding {
+  id         String   @id @default(uuid())
+  feedbackId String   @unique
+  vectorJson String
+  createdAt  DateTime @default(now())
+
+  feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+}
+
+model Report {
+  id            String   @id @default(uuid())
+  title         String
+  periodStart   DateTime
+  periodEnd     DateTime
+  contentJson   String
+  generatedById String
+  workspaceId   String
+  createdAt     DateTime @default(now())
+
+  generatedBy User      @relation(fields: [generatedById], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  action      String
+  entityType  String
+  entityId    String?
+  metadata    String   @default("{}")
+  userId      String
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([workspaceId, action])
+}
+
+model Invitation {
+  id          String    @id @default(uuid())
+  email       String
+  role        String    @default("VIEWER")
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  invitedById String
+  workspaceId String
+  createdAt   DateTime  @default(now())
+
+  invitedBy User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}

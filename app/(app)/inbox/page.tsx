@@ -1,0 +1,792 @@
+'use client';
+
+import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { 
+  Search, Filter, Plus, FileUp, ChevronDown, ChevronUp, 
+  MoreHorizontal, Trash2, CheckCircle2, AlertCircle, X,
+  MessageSquare, Sparkles, AlertTriangle, ArrowRight, XCircle
+} from 'lucide-react';
+import { normalizeTags } from '@/lib/tags';
+
+interface FeedbackItem {
+  id: string;
+  content: string;
+  channel: string;
+  sentiment: 'POS' | 'NEG' | 'NEU';
+  sentimentScore: number;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  status: 'NEW' | 'REVIEWED' | 'ACTIONED';
+  customerLabel?: string;
+  company?: string;
+  country?: string;
+  createdAt: string;
+  // tags is always string[] after normalization at the API boundary.
+  // We keep it non-optional so TypeScript enforces that every code path
+  // that creates a FeedbackItem provides a real array, never a raw string.
+  tags: string[];
+  featureArea?: string;
+  rationale?: string;
+  sourceRef?: string;
+}
+
+export default function InboxPage() {
+  const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+
+  // Filters
+  const searchParams = useSearchParams();
+  const [search, setSearch] = useState('');
+  const [channel, setChannel] = useState('');
+  const [sentiment, setSentiment] = useState('');
+  const [status, setStatus] = useState('');
+  const [priority, setPriority] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [theme, setTheme] = useState(() => searchParams.get('theme') || '');
+
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showCsvModal, setShowCsvModal] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const [newContent, setNewContent] = useState('');
+  const [newChannel, setNewChannel] = useState('Support ticket');
+  const [newPriority, setNewPriority] = useState('');
+  const [newCustomerLabel, setNewCustomerLabel] = useState('');
+  const [newCompany, setNewCompany] = useState('');
+  const [addingFeedback, setAddingFeedback] = useState(false);
+  const [addError, setAddError] = useState('');
+
+  const [csvText, setCsvText] = useState('');
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [csvResult, setCsvResult] = useState<{imported: number, failed: number} | null>(null);
+  const [csvError, setCsvError] = useState('');
+
+  const [fetchError, setFetchError] = useState('');
+  const [mutationError, setMutationError] = useState('');
+
+  const showMutationError = (msg: string) => {
+    setMutationError(msg);
+    setTimeout(() => setMutationError(''), 4000);
+  };
+
+  const handleStatusChange = async (itemId: string, newStatus: string) => {
+    try {
+      const res = await fetch(`/api/feedback/${itemId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (res.ok) {
+        setItems(prev => prev.map(i => i.id === itemId ? { ...i, status: newStatus as any } : i));
+      }
+    } catch (e) {
+      console.error('Status update failed', e);
+      showMutationError('Failed to update status. Please try again.');
+    }
+  };
+
+  const handleReclassify = async (itemId: string) => {
+    try {
+      const res = await fetch(`/api/feedback/${itemId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reclassify' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setItems(prev => prev.map(i => i.id === itemId ? { ...i, ...data.feedback, tags: data.feedback.tags || [] } : i));
+      }
+    } catch (e) {
+      console.error('Reclassify failed', e);
+      showMutationError('Failed to reclassify. Please try again.');
+    }
+  };
+
+  const handleDeleteSingle = async (itemId: string) => {
+    try {
+      const res = await fetch(`/api/feedback/${itemId}`, { method: 'DELETE' });
+      if (res.ok) {
+        setItems(prev => prev.filter(i => i.id !== itemId));
+        setSelectedIds(prev => { const next = new Set(prev); next.delete(itemId); return next; });
+        setTotal(prev => prev - 1);
+      }
+    } catch (e) {
+      console.error('Delete failed', e);
+      showMutationError('Failed to delete feedback. Please try again.');
+    }
+  };
+
+  const handleBulkAction = async (action: 'REVIEWED' | 'ACTIONED' | 'DELETE') => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    
+    try {
+      if (action === 'DELETE') {
+        await Promise.all(ids.map(id => fetch(`/api/feedback/${id}`, { method: 'DELETE' })));
+        setItems(prev => prev.filter(i => !ids.includes(i.id)));
+        setTotal(prev => prev - ids.length);
+      } else {
+        await Promise.all(ids.map(id =>
+          fetch(`/api/feedback/${id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: action }),
+          })
+        ));
+        setItems(prev => prev.map(i => ids.includes(i.id) ? { ...i, status: action } : i));
+      }
+      setSelectedIds(new Set());
+    } catch (e) {
+      console.error('Bulk action failed', e);
+      showMutationError('Bulk action failed. Please try again.');
+    }
+  };
+
+  const handleAddFeedback = async () => {
+    if (!newContent.trim()) { setAddError('Content is required'); return; }
+    setAddingFeedback(true);
+    setAddError('');
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: newContent,
+          channel: newChannel,
+          customerLabel: newCustomerLabel,
+          company: newCompany,
+          ...(newPriority && { priority: newPriority }),
+        }),
+      });
+      if (res.ok) {
+        setShowAddModal(false);
+        setNewContent('');
+        setNewChannel('Support ticket');
+        setNewPriority('');
+        setNewCustomerLabel('');
+        setNewCompany('');
+        fetchFeedback();
+      } else {
+        const data = await res.json();
+        setAddError(data.error || 'Failed to add feedback');
+      }
+    } catch (e) {
+      setAddError('Network error');
+    } finally {
+      setAddingFeedback(false);
+    }
+  };
+
+  const handleCsvImport = async () => {
+    if (!csvText.trim()) { setCsvError('Please paste CSV data'); return; }
+    setCsvImporting(true);
+    setCsvError('');
+    setCsvResult(null);
+    
+    try {
+      const lines = csvText.trim().split('\n');
+      const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+      // Resolve flexible content column names to the canonical 'content' key
+      const CONTENT_ALIASES = ['content', 'description', 'feedback', 'review', 'text'];
+      const contentHeader = headers.find(h => CONTENT_ALIASES.includes(h.toLowerCase()));
+      const items = lines.slice(1).map(line => {
+        const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''));
+        const obj: any = {};
+        headers.forEach((h, i) => { obj[h] = values[i] || ''; });
+        // Map the matched header to 'content' so the API always receives a consistent key
+        if (contentHeader && contentHeader !== 'content') {
+          obj.content = obj[contentHeader];
+        }
+        return obj;
+      }).filter(item => item.content);
+      
+      if (items.length === 0) {
+        try {
+          const jsonItems = JSON.parse(csvText);
+          if (Array.isArray(jsonItems)) {
+            const res = await fetch('/api/feedback/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ items: jsonItems }),
+            });
+            if (res.ok) {
+              const data = await res.json();
+              setCsvResult(data);
+              fetchFeedback();
+            } else {
+              const err = await res.json();
+              setCsvError(err.error || 'Import failed');
+            }
+            return;
+          }
+        } catch {}
+        setCsvError('No valid rows found. Expected CSV with content column or JSON array.');
+        return;
+      }
+      
+      const res = await fetch('/api/feedback/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setCsvResult(data);
+        fetchFeedback();
+      } else {
+        const err = await res.json();
+        setCsvError(err.error || 'Import failed');
+      }
+    } catch (e) {
+      setCsvError('Parse error: ensure format is content,channel,company,customer_label');
+    } finally {
+      setCsvImporting(false);
+    }
+  };
+
+  const fetchFeedback = useCallback(async () => {
+    setLoading(true);
+    setFetchError('');
+    try {
+      const query = new URLSearchParams({
+        page: page.toString(),
+        limit: '20',
+        ...(search && { search }),
+        ...(channel && { channel }),
+        ...(sentiment && { sentiment }),
+        ...(status && { status }),
+        ...(priority && { priority }),
+        ...(dateFrom && { dateFrom }),
+        ...(dateTo && { dateTo }),
+        ...(theme && { theme }),
+      });
+      const res = await fetch(`/api/feedback?${query}`);
+      if (res.ok) {
+        const data = await res.json();
+        setItems(data.items || []);
+        setTotal(data.total || 0);
+        setTotalPages(data.totalPages || 1);
+      } else {
+        setItems([]);
+        setTotal(0);
+        setTotalPages(1);
+        setFetchError('Failed to load feedback. Please try again.');
+      }
+    } catch (e) {
+      console.error(e);
+      setItems([]);
+      setFetchError('Network error — could not load feedback.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page, search, channel, sentiment, status, priority, dateFrom, dateTo, theme]);
+
+  useEffect(() => {
+    fetchFeedback();
+  }, [fetchFeedback]);
+
+  const toggleSelect = (id: string) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedIds.size === items.length && items.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map(i => i.id)));
+    }
+  };
+
+  const toggleExpand = (id: string) => {
+    setExpandedId(expandedId === id ? null : id);
+  };
+
+  const clearFilters = () => {
+    setSearch('');
+    setChannel('');
+    setSentiment('');
+    setStatus('');
+    setPriority('');
+    setDateFrom('');
+    setDateTo('');
+    setTheme('');
+  };
+
+  const hasFilters = search || channel || sentiment || status || priority || dateFrom || dateTo || theme;
+
+  const formatDate = (isoString: string) => {
+    const date = new Date(isoString);
+    const diffDays = Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Yesterday';
+    return `${diffDays} days ago`;
+  };
+
+  return (
+    <div className="p-8 max-w-[1600px] mx-auto space-y-6">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-bold text-[#FAFAFA]">Inbox</h1>
+          <p className="text-[#A1A1AA] mt-1">{total} feedback items</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <button className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors mr-2">
+            Simulate Data
+          </button>
+          <button 
+            onClick={() => setShowCsvModal(true)}
+            className="border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2.5 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] flex items-center gap-2 transition-colors"
+          >
+            <FileUp className="w-4 h-4" />
+            CSV Import
+          </button>
+          <button 
+            onClick={() => setShowAddModal(true)}
+            className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2.5 text-sm font-medium hover:opacity-90 flex items-center gap-2 transition-opacity"
+          >
+            <Plus className="w-4 h-4" />
+            Add Feedback
+          </button>
+        </div>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-[#131313] border border-[#2A2A2A] rounded-[14px] p-4 flex flex-wrap gap-4 items-center">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 absolute left-3.5 top-3 text-[#71717A]" />
+          <input 
+            type="text" 
+            placeholder="Search feedback..." 
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] pl-10 pr-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none placeholder:text-[#71717A] transition-colors"
+          />
+        </div>
+        <select value={channel} onChange={e => setChannel(e.target.value)} className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors">
+          <option value="">All Channels</option>
+          <option value="Support ticket">Support ticket</option>
+          <option value="App store review">App store review</option>
+          <option value="NPS survey">NPS survey</option>
+          <option value="Sales call note">Sales call note</option>
+          <option value="Community post">Community post</option>
+          <option value="G2 Review">G2 Review</option>
+        </select>
+        <select value={sentiment} onChange={e => setSentiment(e.target.value)} className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors">
+          <option value="">All Sentiment</option>
+          <option value="POS">Positive</option>
+          <option value="NEU">Neutral</option>
+          <option value="NEG">Negative</option>
+        </select>
+        <select value={status} onChange={e => setStatus(e.target.value)} className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors">
+          <option value="">All Statuses</option>
+          <option value="NEW">New</option>
+          <option value="REVIEWED">Reviewed</option>
+          <option value="ACTIONED">Actioned</option>
+        </select>
+        <select value={priority} onChange={e => setPriority(e.target.value)} className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors">
+          <option value="">All Priorities</option>
+          <option value="LOW">Low</option>
+          <option value="MEDIUM">Medium</option>
+          <option value="HIGH">High</option>
+          <option value="CRITICAL">Critical</option>
+        </select>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-[#71717A] shrink-0">From</span>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={e => setDateFrom(e.target.value)}
+            className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none [color-scheme:dark] transition-colors"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-[#71717A] shrink-0">To</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={e => setDateTo(e.target.value)}
+            className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none [color-scheme:dark] transition-colors"
+          />
+        </div>
+        {theme && (
+          <div className="flex items-center gap-1.5 bg-[#1F1F1F] border border-[#2A2A2A] rounded-[8px] px-2.5 py-2 text-xs text-[#FAFAFA]">
+            <span className="text-[#71717A] shrink-0">Theme:</span>
+            <span className="truncate max-w-[120px]">{theme}</span>
+            <button onClick={() => setTheme('')} className="ml-0.5 text-[#71717A] hover:text-[#FAFAFA] transition-colors shrink-0">
+              <X className="w-3 h-3" />
+            </button>
+          </div>
+        )}
+        {hasFilters && (
+          <button onClick={clearFilters} className="text-[#A1A1AA] hover:text-[#FAFAFA] text-sm transition-colors flex items-center gap-1">
+            <XCircle className="w-4 h-4" /> Clear
+          </button>
+        )}
+      </div>
+
+      {/* Mutation Error */}
+      {mutationError && (
+        <div className="bg-[#DC2626]/10 border border-[#DC2626]/20 rounded-[10px] px-4 py-3 text-sm text-[#DC2626]">
+          {mutationError}
+        </div>
+      )}
+
+      {/* Bulk Action Bar */}
+      {selectedIds.size > 0 && (
+        <div className="bg-[#1F1F1F] border border-[#2A2A2A] rounded-[10px] px-4 py-2.5 flex items-center justify-between animate-in fade-in slide-in-from-top-4">
+          <div className="flex items-center gap-4">
+            <span className="text-sm font-medium text-[#FAFAFA]">{selectedIds.size} selected</span>
+            <div className="w-px h-4 bg-[#2A2A2A]" />
+            <button onClick={() => handleBulkAction('REVIEWED')} className="text-sm text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors">Mark as Reviewed</button>
+            <button onClick={() => handleBulkAction('ACTIONED')} className="text-sm text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors">Mark as Actioned</button>
+            <button onClick={() => handleBulkAction('DELETE')} className="text-sm text-[#DC2626] hover:text-[#ef4444] transition-colors">Delete selected</button>
+          </div>
+          <button onClick={() => setSelectedIds(new Set())} className="text-[#71717A] hover:text-[#FAFAFA] p-1 rounded-md hover:bg-[#2A2A2A] transition-colors">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-[#131313] border-b border-[#2A2A2A] text-[#A1A1AA]">
+              <tr>
+                <th className="p-4 w-12 font-medium">
+                  <input 
+                    type="checkbox" 
+                    checked={selectedIds.size === items.length && items.length > 0}
+                    onChange={toggleSelectAll}
+                    className="rounded-[4px] border-[#2A2A2A] bg-[#111111] text-[#FAFAFA] focus:ring-0 focus:ring-offset-0 w-4 h-4 accent-[#FAFAFA]"
+                  />
+                </th>
+                <th className="p-4 font-medium w-[30%]">Feedback</th>
+                <th className="p-4 font-medium">Channel</th>
+                <th className="p-4 font-medium">Sentiment</th>
+                <th className="p-4 font-medium">Themes</th>
+                <th className="p-4 font-medium">Priority</th>
+                <th className="p-4 font-medium">Status</th>
+                <th className="p-4 font-medium">Date</th>
+                <th className="p-4 font-medium w-16"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#2A2A2A]">
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-[#A1A1AA]">Loading feedback...</td>
+                </tr>
+              ) : fetchError ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-[#DC2626]">{fetchError}</td>
+                </tr>
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-[#A1A1AA]">No feedback found matching criteria.</td>
+                </tr>
+              ) : (
+                items.map(item => (
+                  <React.Fragment key={item.id}>
+                    <tr 
+                      className={`hover:bg-[#1F1F1F] transition-colors group ${expandedId === item.id ? 'bg-[#1F1F1F]' : ''}`}
+                    >
+                      <td className="p-4">
+                        <input 
+                          type="checkbox" 
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => toggleSelect(item.id)}
+                          className="rounded-[4px] border-[#2A2A2A] bg-[#111111] text-[#FAFAFA] focus:ring-0 focus:ring-offset-0 w-4 h-4 accent-[#FAFAFA]"
+                        />
+                      </td>
+                      <td className="p-4 cursor-pointer" onClick={() => toggleExpand(item.id)}>
+                        <div className="line-clamp-2 text-[#FAFAFA] mb-1">{item.content}</div>
+                        <div className="text-xs text-[#71717A]">
+                          {item.customerLabel} {item.company && `• ${item.company}`}
+                        </div>
+                      </td>
+                      <td className="p-4">
+                        <span className="inline-flex items-center px-2 py-1 rounded-md bg-[#2A2A2A] text-[#FAFAFA] text-xs">
+                          {item.channel}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium
+                          ${item.sentiment === 'POS' ? 'bg-[#16A34A]/10 text-[#16A34A]' : 
+                            item.sentiment === 'NEG' ? 'bg-[#DC2626]/10 text-[#DC2626]' : 
+                            'bg-[#2A2A2A] text-[#A1A1AA]'}`}>
+                          {item.sentiment === 'POS' && <CheckCircle2 className="w-3 h-3" />}
+                          {item.sentiment === 'NEG' && <AlertTriangle className="w-3 h-3" />}
+                          {item.sentiment}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          {/* normalizeTags is a client-side backstop: the API already
+                              normalizes, but this guards against any stale cache or
+                              fallback mock data that might carry a raw string. */
+                          (() => {
+                            const tags = normalizeTags(item.tags);
+                            return (
+                              <>
+                                {tags.slice(0, 2).map(t => (
+                                  <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#A1A1AA] text-[11px]">
+                                    {t}
+                                  </span>
+                                ))}
+                                {tags.length > 2 && (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#71717A] text-[11px]">
+                                    +{tags.length - 2}
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </td>
+                      <td className="p-4">
+                        <span className={`text-xs font-medium
+                          ${item.priority === 'CRITICAL' ? 'text-[#DC2626]' : 
+                            item.priority === 'HIGH' ? 'text-[#D97706]' : 'text-[#71717A]'}`}>
+                          {item.priority}
+                        </span>
+                      </td>
+                      <td className="p-4">
+                        <select 
+                          value={item.status}
+                          onChange={(e) => handleStatusChange(item.id, e.target.value)}
+                          className="bg-transparent border-none text-[#FAFAFA] text-sm focus:ring-0 p-0 cursor-pointer"
+                        >
+                          <option value="NEW" className="bg-[#181818]">New</option>
+                          <option value="REVIEWED" className="bg-[#181818]">Reviewed</option>
+                          <option value="ACTIONED" className="bg-[#181818]">Actioned</option>
+                        </select>
+                      </td>
+                      <td className="p-4 text-[#71717A] text-xs">
+                        {formatDate(item.createdAt)}
+                      </td>
+                      <td className="p-4">
+                        <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={() => handleReclassify(item.id)} className="p-1.5 text-[#A1A1AA] hover:text-[#FAFAFA] rounded-md hover:bg-[#2A2A2A] transition-colors" title="Reclassify with AI">
+                            <Sparkles className="w-4 h-4" />
+                          </button>
+                          <button onClick={() => handleDeleteSingle(item.id)} className="p-1.5 text-[#A1A1AA] hover:text-[#DC2626] rounded-md hover:bg-[#DC2626]/10 transition-colors" title="Delete">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                    
+                    {/* Expanded Row Content */}
+                    {expandedId === item.id && (
+                      <tr className="bg-[#111111] border-b border-[#2A2A2A]">
+                        <td colSpan={9} className="p-6">
+                          <div className="flex gap-8">
+                            <div className="flex-1 space-y-4">
+                              <div>
+                                <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-2">Full Content</h4>
+                                <p className="text-[#FAFAFA] leading-relaxed">{item.content}</p>
+                              </div>
+                              <div className="flex gap-6">
+                                <div>
+                                  <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-1">Customer</h4>
+                                  <p className="text-sm text-[#FAFAFA]">
+                                    {item.customerLabel || 'Unknown'} 
+                                    {item.company && <span className="text-[#A1A1AA]"> at {item.company}</span>}
+                                    {item.country && <span className="text-[#71717A]"> ({item.country})</span>}
+                                  </p>
+                                </div>
+                                <div>
+                                  <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-1">Source Ref</h4>
+                                  <p className="text-sm text-[#FAFAFA]">{item.sourceRef || 'N/A'}</p>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="w-[300px] bg-[#181818] border border-[#2A2A2A] rounded-xl p-4 space-y-4">
+                              <div className="flex items-center gap-2 text-[#FAFAFA] font-medium">
+                                <Sparkles className="w-4 h-4 text-[#D97706]" />
+                                AI Analysis
+                              </div>
+                              <div>
+                                <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-1">Feature Area</h4>
+                                <p className="text-sm text-[#FAFAFA]">{item.featureArea || 'Unclassified'}</p>
+                              </div>
+                              <div>
+                                <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-1">Rationale</h4>
+                                <p className="text-sm text-[#A1A1AA] leading-snug">{item.rationale || 'No rationale provided by AI.'}</p>
+                              </div>
+                              <div>
+                                <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-2">All Tags</h4>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {normalizeTags(item.tags).map(t => (
+                                    <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#A1A1AA] text-xs">
+                                      {t}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+        
+        {/* Pagination */}
+        <div className="p-4 border-t border-[#2A2A2A] flex items-center justify-between text-sm">
+          <div className="text-[#71717A]">
+            Showing <span className="text-[#FAFAFA]">{(page - 1) * 20 + 1}</span> to <span className="text-[#FAFAFA]">{Math.min(page * 20, total)}</span> of <span className="text-[#FAFAFA]">{total}</span> results
+          </div>
+          <div className="flex items-center gap-2">
+            <button 
+              disabled={page === 1}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              className="border border-[#2A2A2A] text-[#A1A1AA] px-3 py-1.5 rounded-[8px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Previous
+            </button>
+            <button 
+              disabled={page === totalPages}
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              className="border border-[#2A2A2A] text-[#A1A1AA] px-3 py-1.5 rounded-[8px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Add Feedback Modal (Shell) */}
+      {showAddModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] w-full max-w-lg overflow-hidden flex flex-col">
+            <div className="p-5 border-b border-[#2A2A2A] flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[#FAFAFA]">Add Manual Feedback</h2>
+              <button onClick={() => setShowAddModal(false)} className="text-[#71717A] hover:text-[#FAFAFA]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-sm text-[#A1A1AA] mb-1.5">Content</label>
+                <textarea 
+                  rows={4}
+                  value={newContent}
+                  onChange={(e) => setNewContent(e.target.value)}
+                  className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] p-3 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none resize-none"
+                  placeholder="Paste feedback text here..."
+                ></textarea>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Channel</label>
+                  <select value={newChannel} onChange={(e) => setNewChannel(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
+                    <option>Support ticket</option>
+                    <option>Sales call note</option>
+                    <option>NPS survey</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Priority Override</label>
+                  <select value={newPriority} onChange={(e) => setNewPriority(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
+                    <option value="">Auto-detect (AI)</option>
+                    <option value="CRITICAL">CRITICAL</option>
+                    <option value="HIGH">HIGH</option>
+                    <option value="MEDIUM">MEDIUM</option>
+                    <option value="LOW">LOW</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Customer Name</label>
+                  <input type="text" value={newCustomerLabel} onChange={(e) => setNewCustomerLabel(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Company</label>
+                  <input type="text" value={newCompany} onChange={(e) => setNewCompany(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
+                </div>
+              </div>
+              {addError && <p className="text-[#DC2626] text-sm">{addError}</p>}
+            </div>
+            <div className="p-5 border-t border-[#2A2A2A] bg-[#131313] flex justify-end gap-3">
+              <button onClick={() => setShowAddModal(false)} className="text-[#A1A1AA] hover:text-[#FAFAFA] px-4 py-2 text-sm">Cancel</button>
+              <button onClick={handleAddFeedback} disabled={addingFeedback} className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2 text-sm font-medium hover:opacity-90 flex items-center gap-2 disabled:opacity-50">
+                {addingFeedback ? <span>Classifying...</span> : <><Sparkles className="w-4 h-4" /> Submit & Classify with AI</>}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* CSV Import Modal (Shell) */}
+      {showCsvModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] w-full max-w-2xl overflow-hidden flex flex-col">
+            <div className="p-5 border-b border-[#2A2A2A] flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-[#FAFAFA]">Import from CSV</h2>
+              <button onClick={() => setShowCsvModal(false)} className="text-[#71717A] hover:text-[#FAFAFA]">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4">
+              <div className="bg-[#131313] border border-[#2A2A2A] rounded-[10px] p-4 text-sm text-[#A1A1AA]">
+                Format: <span className="font-mono text-[#FAFAFA]">content, channel, company, customer_label, country</span>
+              </div>
+              <div>
+                <textarea 
+                  rows={6}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
+                  className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] p-3 text-sm text-[#FAFAFA] font-mono focus:border-[#3B3B3B] focus:outline-none resize-none"
+                  placeholder="Paste CSV data here..."
+                ></textarea>
+              </div>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#71717A]">Or upload a file</span>
+                <input
+                  type="file"
+                  accept=".csv"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = (ev) => setCsvText(ev.target?.result as string ?? '');
+                    reader.readAsText(file);
+                  }}
+                  className="text-[#A1A1AA] file:mr-4 file:py-2 file:px-4 file:rounded-[10px] file:border-0 file:text-sm file:font-medium file:bg-[#1F1F1F] file:text-[#FAFAFA] hover:file:bg-[#2A2A2A] cursor-pointer"
+                />
+              </div>
+              {csvResult && (
+                <p className="text-[#16A34A] text-sm">
+                  Imported {csvResult.imported} items. {csvResult.failed > 0 ? `${csvResult.failed} failed.` : ''}
+                </p>
+              )}
+              {csvError && <p className="text-[#DC2626] text-sm">{csvError}</p>}
+            </div>
+            <div className="p-5 border-t border-[#2A2A2A] bg-[#131313] flex justify-end gap-3">
+              <button onClick={() => setShowCsvModal(false)} disabled={csvImporting} className="text-[#A1A1AA] hover:text-[#FAFAFA] px-4 py-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
+              <button onClick={handleCsvImport} disabled={csvImporting} className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2 text-sm font-medium hover:opacity-90">
+                {csvImporting ? 'Importing...' : 'Parse & Import'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

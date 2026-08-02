@@ -1,0 +1,408 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ─────────────────────────────────────────────────────────────
+   LOOP — AI Customer Feedback Intelligence Platform
+   Premium Black Luxury Design System
+   ───────────────────────────────────────────────────────────── */
+
+/* ── Font Imports ── */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+/* Neue Montreal via system / CDN fallback */
+@font-face {
+  font-family: 'Neue Montreal';
+  src: local('Neue Montreal'), local('NueMontreal');
+  font-weight: 100 900;
+  font-style: normal;
+}
+
+/* ── CSS Custom Properties ── */
+:root {
+  --color-bg:        #0A0A0A;
+  --color-surface:   #131313;
+  --color-card:      #181818;
+  --color-border:    #2A2A2A;
+  --color-border-2:  #3B3B3B;
+  --color-hover:     #1F1F1F;
+  --color-input:     #111111;
+  --color-divider:   #222222;
+  --color-primary:   #FAFAFA;
+  --color-secondary: #A1A1AA;
+  --color-muted:     #71717A;
+  --color-success:   #16A34A;
+  --color-warning:   #D97706;
+  --color-danger:    #DC2626;
+
+  --font-display: 'Neue Montreal', 'General Sans', 'Inter', system-ui, sans-serif;
+  --font-body:    'Inter', system-ui, sans-serif;
+  --font-mono:    'JetBrains Mono', 'Fira Code', monospace;
+
+  --radius-card:  18px;
+  --radius-btn:   10px;
+  --radius-input: 10px;
+
+  --transition-fast:  150ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-base:  200ms cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-slow:  300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Base Reset ── */
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-feature-settings: 'kern' 1, 'liga' 1, 'calt' 1;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #0A0A0A;
+    color: #FAFAFA;
+    font-family: 'Inter', system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    letter-spacing: -0.01em;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Neue Montreal', 'General Sans', 'Inter', system-ui, sans-serif;
+    font-weight: 600;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+    color: #FAFAFA;
+  }
+
+  ::selection {
+    background: rgba(250, 250, 250, 0.15);
+    color: #FAFAFA;
+  }
+
+  /* Focus styles */
+  *:focus-visible {
+    outline: 1.5px solid rgba(250, 250, 250, 0.4);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+/* ── Scrollbar Styling ── */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2A2A2A;
+  border-radius: 100px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3B3B3B;
+}
+
+/* ── Premium Utilities ── */
+@layer utilities {
+  .font-display {
+    font-family: 'Neue Montreal', 'General Sans', 'Inter', system-ui, sans-serif;
+  }
+
+  /* Skeleton shimmer */
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      #181818 25%,
+      #222222 50%,
+      #181818 75%
+    );
+    background-size: 700px 100%;
+    animation: shimmer 1.5s infinite linear;
+  }
+
+  /* Card base */
+  .loop-card {
+    background: #181818;
+    border: 1px solid #2A2A2A;
+    border-radius: 18px;
+    transition: border-color 200ms ease;
+  }
+  .loop-card:hover {
+    border-color: #3B3B3B;
+  }
+
+  /* Input base */
+  .loop-input {
+    background: #111111;
+    border: 1px solid #2A2A2A;
+    border-radius: 10px;
+    color: #FAFAFA;
+    font-size: 14px;
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+    padding: 10px 14px;
+    width: 100%;
+  }
+  .loop-input::placeholder {
+    color: #71717A;
+  }
+  .loop-input:focus {
+    outline: none;
+    border-color: #3B3B3B;
+    box-shadow: 0 0 0 3px rgba(250, 250, 250, 0.04);
+  }
+
+  /* Button base */
+  .loop-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    transition: all 200ms cubic-bezier(0.16, 1, 0.3, 1);
+    cursor: pointer;
+    border: none;
+    white-space: nowrap;
+  }
+
+  .loop-btn-primary {
+    background: #FAFAFA;
+    color: #0A0A0A;
+  }
+  .loop-btn-primary:hover {
+    background: #E4E4E4;
+  }
+
+  .loop-btn-secondary {
+    background: #181818;
+    color: #A1A1AA;
+    border: 1px solid #2A2A2A;
+  }
+  .loop-btn-secondary:hover {
+    background: #1F1F1F;
+    color: #FAFAFA;
+    border-color: #3B3B3B;
+  }
+
+  .loop-btn-ghost {
+    background: transparent;
+    color: #71717A;
+  }
+  .loop-btn-ghost:hover {
+    background: #1F1F1F;
+    color: #A1A1AA;
+  }
+
+  /* Table styles */
+  .loop-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .loop-table thead th {
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #71717A;
+    padding: 10px 16px;
+    text-align: left;
+    border-bottom: 1px solid #222222;
+    background: #131313;
+  }
+  .loop-table tbody tr {
+    border-bottom: 1px solid #1A1A1A;
+    transition: background 150ms ease;
+  }
+  .loop-table tbody tr:hover {
+    background: #1F1F1F;
+  }
+  .loop-table tbody td {
+    padding: 12px 16px;
+    font-size: 13px;
+    color: #A1A1AA;
+  }
+  .loop-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  /* Sentiment badges */
+  .badge-pos {
+    background: rgba(22, 163, 74, 0.1);
+    color: #16A34A;
+    border: 1px solid rgba(22, 163, 74, 0.2);
+  }
+  .badge-neg {
+    background: rgba(220, 38, 38, 0.1);
+    color: #DC2626;
+    border: 1px solid rgba(220, 38, 38, 0.2);
+  }
+  .badge-neu {
+    background: rgba(161, 161, 170, 0.08);
+    color: #A1A1AA;
+    border: 1px solid rgba(161, 161, 170, 0.15);
+  }
+
+  /* Overlay backdrops */
+  .loop-backdrop {
+    background: rgba(0, 0, 0, 0.75);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+
+  /* Divider */
+  .loop-divider {
+    border: none;
+    border-top: 1px solid #222222;
+    margin: 0;
+  }
+
+  /* Premium text gradient */
+  .text-gradient {
+    background: linear-gradient(135deg, #FAFAFA 0%, #71717A 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* Nav active state (Linear style) */
+  .nav-active {
+    background: #FAFAFA;
+    color: #0A0A0A;
+    font-weight: 500;
+  }
+
+  /* Chart tooltip */
+  .recharts-default-tooltip {
+    background: #181818 !important;
+    border: 1px solid #2A2A2A !important;
+    border-radius: 10px !important;
+    color: #FAFAFA !important;
+    font-size: 12px !important;
+  }
+
+  /* Prose for report content */
+  .loop-prose h2 {
+    font-size: 16px;
+    font-weight: 600;
+    color: #FAFAFA;
+    margin-top: 24px;
+    margin-bottom: 8px;
+    letter-spacing: -0.02em;
+  }
+  .loop-prose p {
+    font-size: 14px;
+    color: #A1A1AA;
+    line-height: 1.7;
+    margin-bottom: 12px;
+  }
+  .loop-prose ul {
+    list-style: none;
+    padding: 0;
+  }
+  .loop-prose ul li::before {
+    content: '–';
+    margin-right: 8px;
+    color: #3B3B3B;
+  }
+
+  /* KPI trend indicators */
+  .trend-up   { color: #16A34A; }
+  .trend-down { color: #DC2626; }
+  .trend-flat { color: #71717A; }
+
+  /* Command palette result item */
+  .cmd-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 150ms ease;
+    font-size: 13px;
+    color: #A1A1AA;
+  }
+  .cmd-item:hover,
+  .cmd-item.active {
+    background: #1F1F1F;
+    color: #FAFAFA;
+  }
+  .cmd-item.active {
+    background: #222222;
+  }
+
+  /* Glass panel (minimal, no heavy blur) */
+  .glass-panel {
+    background: #181818;
+    border: 1px solid #2A2A2A;
+  }
+}
+
+/* ── Legacy class overrides (keep existing classes working) ── */
+.loop-orbital-wrap { display: none !important; } /* Remove orbital decorations */
+
+/* ── Custom animations ── */
+@keyframes shimmer {
+  from { background-position: -700px 0; }
+  to   { background-position:  700px 0; }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toastIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes toastOut {
+  from { opacity: 1; transform: scale(1); }
+  to   { opacity: 0; transform: scale(0.97); }
+}
+
+@keyframes cmdIn {
+  from { opacity: 0; transform: translateY(-12px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes scaleIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to   { opacity: 1; transform: scale(1); }
+}
+
+/* ── Recharts overrides for monochrome theme ── */
+.recharts-cartesian-axis-tick text {
+  fill: #71717A !important;
+  font-size: 11px !important;
+  font-family: 'Inter', sans-serif !important;
+}
+.recharts-cartesian-grid-horizontal line,
+.recharts-cartesian-grid-vertical line {
+  stroke: #1A1A1A !important;
+}
+.recharts-tooltip-wrapper .recharts-default-tooltip {
+  background-color: #181818 !important;
+  border: 1px solid #2A2A2A !important;
+  border-radius: 10px !important;
+  font-size: 12px !important;
+  color: #FAFAFA !important;
+}
+.recharts-legend-item-text {
+  color: #A1A1AA !important;
+  font-size: 12px !important;
+}
