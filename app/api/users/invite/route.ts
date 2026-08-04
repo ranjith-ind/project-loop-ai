@@ -55,6 +55,18 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // Write audit log
+    await db.auditLog.create({
+      data: {
+        action: 'USER_INVITED',
+        entityType: 'Invitation',
+        entityId: invitation.id,
+        metadata: JSON.stringify({ email, role }),
+        userId: session.id,
+        workspaceId: session.workspaceId,
+      },
+    });
+
     return NextResponse.json({ invitation });
   } catch (error) {
     console.error('[POST /api/users/invite]', error);
@@ -77,8 +89,25 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Missing invitationId' }, { status: 400 });
     }
 
-    await db.invitation.delete({
+    const target = await db.invitation.findFirst({
       where: { id: invitationId, workspaceId: session.workspaceId },
+    });
+    if (!target) return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
+
+    await db.invitation.delete({
+      where: { id: invitationId },
+    });
+
+    // Write audit log
+    await db.auditLog.create({
+      data: {
+        action: 'INVITATION_REVOKED',
+        entityType: 'Invitation',
+        entityId: invitationId,
+        metadata: JSON.stringify({ invitationId, email: target.email }),
+        userId: session.id,
+        workspaceId: session.workspaceId,
+      },
     });
 
     return NextResponse.json({ success: true });

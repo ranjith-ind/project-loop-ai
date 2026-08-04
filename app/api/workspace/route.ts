@@ -22,17 +22,17 @@ export async function PUT(req: Request) {
   if (guard) return NextResponse.json({ error: guard.error }, { status: guard.status });
   const parsed = parseBody(WorkspaceUpdateSchema, await req.json());
   if ('error' in parsed) return NextResponse.json(parsed, { status: 400 });
-  const { name } = parsed.data;
+  const { name, logo, description } = parsed.data;
   const workspace = await db.workspace.update({
     where: { id: session!.workspaceId },
-    data: { name },
+    data: { name, logo, description },
   });
   await db.auditLog.create({
     data: {
       action: 'WORKSPACE_UPDATED',
       entityType: 'Workspace',
       entityId: session!.workspaceId,
-      metadata: JSON.stringify({ name }),
+      metadata: JSON.stringify({ name, logo, description }),
       userId: session!.id,
       workspaceId: session!.workspaceId,
     },

@@ -17,6 +17,8 @@ interface DashboardData {
     pctNegative: number;
     pctPositive: number;
     activeThemes: number;
+    reportsCount: number;
+    usersCount: number;
     newThisWeek: number;
     pendingReview: number;
     avgSentimentScore: number;
@@ -45,63 +47,7 @@ export default function DashboardPage() {
           const json = await res.json();
           setData(json);
         } else {
-          // Fallback data if API is not available
-          setData({
-            stats: {
-              totalItems: 12450,
-              pctNegative: 12.4,
-              pctPositive: 78.2,
-              activeThemes: 24,
-              newThisWeek: 842,
-              pendingReview: 14,
-              avgSentimentScore: 0.65,
-              weeklyGrowth: 12.4,
-              monthlyGrowth: 42,
-              negItems: 1543,
-              posItems: 9735
-            },
-            volumeOverTime: [
-              { date: 'Mon', volume: 120 }, { date: 'Tue', volume: 200 },
-              { date: 'Wed', volume: 150 }, { date: 'Thu', volume: 280 },
-              { date: 'Fri', volume: 220 }, { date: 'Sat', volume: 90 },
-              { date: 'Sun', volume: 110 }, { date: 'Mon', volume: 240 },
-              { date: 'Tue', volume: 310 }, { date: 'Wed', volume: 290 },
-              { date: 'Thu', volume: 350 }, { date: 'Fri', volume: 400 },
-              { date: 'Sat', volume: 150 }, { date: 'Sun', volume: 180 }
-            ],
-            sentimentBreakdown: [
-              { name: 'Positive', value: 78.2, color: '#16A34A' },
-              { name: 'Neutral', value: 9.4, color: '#2A2A2A' },
-              { name: 'Negative', value: 12.4, color: '#DC2626' }
-            ],
-            topThemesChart: [
-              { name: 'Pricing', count: 420 },
-              { name: 'UX/UI', count: 380 },
-              { name: 'Performance', count: 290 },
-              { name: 'Support', count: 210 },
-              { name: 'Features', count: 180 }
-            ],
-            latestFeedback: [
-              { id: '1', content: 'The new dashboard is incredibly fast and intuitive.', channel: 'Twitter', sentiment: 'Positive', createdAt: '10m ago' },
-              { id: '2', content: 'Im having trouble exporting my reports to PDF.', channel: 'Support', sentiment: 'Negative', createdAt: '25m ago' },
-              { id: '3', content: 'When will you add integration with Slack?', channel: 'Feature Request', sentiment: 'Neutral', createdAt: '1h ago' },
-              { id: '4', content: 'Support team was very helpful fixing my billing issue.', channel: 'Email', sentiment: 'Positive', createdAt: '2h ago' },
-              { id: '5', content: 'App keeps crashing on Android 14.', channel: 'App Store', sentiment: 'Negative', createdAt: '3h ago' }
-            ],
-            topComplaints: [
-              { content: 'App crashes on Android 14 immediately after login.', channel: 'App Store', createdAt: '3h ago' },
-              { content: 'PDF export fails with larger datasets (50k+ rows).', channel: 'Support', createdAt: '1d ago' },
-              { content: 'Billing page shows incorrect currency.', channel: 'Email', createdAt: '1d ago' },
-              { content: 'Cannot invite team members, button is disabled.', channel: 'In-App', createdAt: '2d ago' },
-              { content: 'Very slow loading times on the analytics page.', channel: 'Twitter', createdAt: '2d ago' }
-            ],
-            channelBreakdown: [
-              { name: 'Twitter', count: 420, pct: 40 },
-              { name: 'Support', count: 280, pct: 27 },
-              { name: 'Email', count: 210, pct: 20 },
-              { name: 'App Store', count: 140, pct: 13 },
-            ]
-          });
+          console.error("Dashboard stats API returned status:", res.status);
         }
       } catch (error) {
         console.error("Failed to fetch dashboard data", error);
@@ -200,73 +146,73 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 gap-4">
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+      {/* Top 6 Primary Metric Cards */}
+      <div className="grid grid-cols-3 md:grid-cols-6 gap-4">
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Total Feedback</div>
-          <div className="text-3xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.totalItems.toLocaleString()}</div>
-          <div className="flex items-center gap-1 text-xs text-[#16A34A] mt-2">
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.totalItems.toLocaleString()}</div>
+          <div className="flex items-center gap-1 text-[11px] text-[#16A34A] mt-1.5">
             <TrendingUp className="w-3 h-3" />
-            {stats.weeklyGrowth >= 0 ? '+' : ''}{stats.weeklyGrowth.toFixed(1)}% from last week
+            {stats.weeklyGrowth >= 0 ? '+' : ''}{stats.weeklyGrowth.toFixed(1)}% WoW
           </div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
-          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Negative Sentiment</div>
-          <div className="text-3xl font-semibold text-[#DC2626] tracking-tight mt-1">{stats.pctNegative}%</div>
-          <div className={`flex items-center gap-1 text-xs mt-2 ${stats.weeklyGrowth >= 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'}`}>
-            {stats.weeklyGrowth >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {stats.weeklyGrowth >= 0 ? '+' : ''}{stats.weeklyGrowth}% feedback this week
-          </div>
+
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
+          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Positive Feedback</div>
+          <div className="text-2xl font-semibold text-[#16A34A] tracking-tight mt-1">{stats.posItems.toLocaleString()}</div>
+          <div className="text-[11px] text-[#71717A] mt-1.5">{stats.pctPositive}% of total</div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
-          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Positive Sentiment</div>
-          <div className="text-3xl font-semibold text-[#16A34A] tracking-tight mt-1">{stats.pctPositive}%</div>
-          <div className={`flex items-center gap-1 text-xs mt-2 ${stats.weeklyGrowth >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
-            {stats.weeklyGrowth >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {stats.weeklyGrowth >= 0 ? '+' : ''}{stats.weeklyGrowth}% from last week
-          </div>
+
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
+          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Negative Feedback</div>
+          <div className="text-2xl font-semibold text-[#DC2626] tracking-tight mt-1">{stats.negItems.toLocaleString()}</div>
+          <div className="text-[11px] text-[#71717A] mt-1.5">{stats.pctNegative}% of total</div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Active Themes</div>
-          <div className="text-3xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.activeThemes}</div>
-          <div className="flex items-center gap-1 text-xs text-[#71717A] mt-2">
-            <Activity className="w-3 h-3" />
-            AI-clustered
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.activeThemes}</div>
+          <div className="flex items-center gap-1 text-[11px] text-[#71717A] mt-1.5">
+            <Activity className="w-3 h-3" /> AI Clustered
           </div>
+        </div>
+
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
+          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Reports Generated</div>
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.reportsCount ?? 0}</div>
+          <div className="text-[11px] text-[#71717A] mt-1.5">VoC Digests</div>
+        </div>
+
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
+          <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Workspace Members</div>
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.usersCount ?? 1}</div>
+          <div className="text-[11px] text-[#71717A] mt-1.5">Active users</div>
         </div>
       </div>
 
+      {/* Secondary Metrics */}
       <div className="grid grid-cols-4 gap-4">
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">This Week</div>
-          <div className="text-3xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.newThisWeek.toLocaleString()}</div>
-          <div className="flex items-center gap-1 text-xs text-[#16A34A] mt-2">
-            <TrendingUp className="w-3 h-3" />
-            +8.5% WoW
-          </div>
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.newThisWeek.toLocaleString()}</div>
+          <div className="text-[11px] text-[#71717A] mt-1">New items</div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Pending Review</div>
-          <div className={`text-3xl font-semibold tracking-tight mt-1 ${stats.pendingReview > 10 ? 'text-[#D97706]' : 'text-[#FAFAFA]'}`}>{stats.pendingReview}</div>
-          <div className="flex items-center gap-1 text-xs text-[#71717A] mt-2">
-            Require manual tagging
-          </div>
+          <div className={`text-2xl font-semibold tracking-tight mt-1 ${stats.pendingReview > 10 ? 'text-[#D97706]' : 'text-[#FAFAFA]'}`}>{stats.pendingReview}</div>
+          <div className="text-[11px] text-[#71717A] mt-1">Action required</div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Avg Sentiment Score</div>
-          <div className={`text-3xl font-semibold tracking-tight mt-1 ${stats.avgSentimentScore >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
+          <div className={`text-2xl font-semibold tracking-tight mt-1 ${stats.avgSentimentScore >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
             {stats.avgSentimentScore > 0 ? '+' : ''}{stats.avgSentimentScore}
           </div>
-          <div className="flex items-center gap-1 text-xs text-[#71717A] mt-2">
-            Scale: -1.0 to 1.0
-          </div>
+          <div className="text-[11px] text-[#71717A] mt-1">Scale -1.0 to 1.0</div>
         </div>
-        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-5">
+        <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-4">
           <div className="text-[11px] font-medium text-[#71717A] uppercase tracking-widest">Monthly Growth</div>
-          <div className="text-3xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.monthlyGrowth >= 0 ? '+' : ''}{stats.monthlyGrowth.toFixed(1)}%</div>
-          <div className="flex items-center gap-1 text-xs text-[#16A34A] mt-2">
-            <TrendingUp className="w-3 h-3" />
-            Steady increase
-          </div>
+          <div className="text-2xl font-semibold text-[#FAFAFA] tracking-tight mt-1">{stats.monthlyGrowth >= 0 ? '+' : ''}{stats.monthlyGrowth.toFixed(1)}%</div>
+          <div className="text-[11px] text-[#71717A] mt-1">MoM Volume</div>
         </div>
       </div>
 
@@ -335,16 +281,20 @@ export default function DashboardPage() {
       <div className="grid grid-cols-3 gap-6">
         <div className="col-span-2 bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
           <h2 className="text-sm font-medium text-[#FAFAFA] mb-6">Top Themes</h2>
-          <div className="h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={topThemesChart} layout="vertical" margin={{ top: 0, right: 0, left: 120, bottom: 0 }} barSize={24}>
-                <XAxis type="number" hide />
-                <YAxis dataKey="name" type="category" stroke="#1A1A1A" tick={{ fill: '#A1A1AA', fontSize: 11 }} tickLine={false} axisLine={false} />
-                <Tooltip content={<BarTooltip />} cursor={{ fill: '#1F1F1F' }} />
-                <Bar dataKey="count" fill="#2A2A2A" radius={[0, 4, 4, 0]} activeBar={<Cell fill="#3B3B3B" />} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          {topThemesChart.length === 0 ? (
+            <p className="text-xs text-[#71717A] text-center py-12">No theme data logged yet. Run AI Theme Clustering to group feedback.</p>
+          ) : (
+            <div className="h-48">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={topThemesChart} layout="vertical" margin={{ top: 0, right: 0, left: 120, bottom: 0 }} barSize={24}>
+                  <XAxis type="number" hide />
+                  <YAxis dataKey="name" type="category" stroke="#1A1A1A" tick={{ fill: '#A1A1AA', fontSize: 11 }} tickLine={false} axisLine={false} />
+                  <Tooltip content={<BarTooltip />} cursor={{ fill: '#1F1F1F' }} />
+                  <Bar dataKey="count" fill="#2A2A2A" radius={[0, 4, 4, 0]} activeBar={<Cell fill="#3B3B3B" />} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
         <div className="col-span-1 bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
@@ -376,44 +326,52 @@ export default function DashboardPage() {
             <div className="bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626]/20 text-xs px-2.5 py-1 rounded-full">Negative</div>
           </div>
           <div className="space-y-4 flex-1">
-            {topComplaints.map((item, i) => (
-              <div key={i} className="flex gap-3 pb-4 border-b border-[#222222] last:border-0 last:pb-0">
-                <div className="text-xs font-medium text-[#71717A] w-4">{i + 1}.</div>
-                <div className="flex-1">
-                  <p className="text-sm text-[#A1A1AA]">{item.content}</p>
-                  <div className="flex items-center gap-2 mt-1.5">
-                    <span className="text-[10px] text-[#71717A] bg-[#222222] px-2 py-0.5 rounded">{item.channel}</span>
-                    <span className="text-[10px] text-[#71717A]">{item.createdAt}</span>
+            {topComplaints.length === 0 ? (
+              <p className="text-xs text-[#71717A] text-center py-8">No negative feedback logged yet.</p>
+            ) : (
+              topComplaints.map((item, i) => (
+                <div key={i} className="flex gap-3 pb-4 border-b border-[#222222] last:border-0 last:pb-0">
+                  <div className="text-xs font-medium text-[#71717A] w-4">{i + 1}.</div>
+                  <div className="flex-1">
+                    <p className="text-sm text-[#A1A1AA]">{item.content}</p>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <span className="text-[10px] text-[#71717A] bg-[#222222] px-2 py-0.5 rounded">{item.channel}</span>
+                      <span className="text-[10px] text-[#71717A]">{new Date(item.createdAt).toLocaleDateString()}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
         <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6 flex flex-col h-full">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-medium text-[#FAFAFA]">Recent</h2>
-            <a href="/inbox" className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] flex items-center gap-1 transition-colors">
+            <h2 className="text-sm font-medium text-[#FAFAFA]">Recent Feedback</h2>
+            <Link href="/inbox" className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] flex items-center gap-1 transition-colors">
               View all <ChevronRight className="w-3 h-3" />
-            </a>
+            </Link>
           </div>
           <div className="space-y-4 flex-1">
-            {latestFeedback.map((item) => (
-              <div key={item.id} className="pb-4 border-b border-[#222222] last:border-0 last:pb-0">
-                <p className="text-sm text-[#FAFAFA] truncate">{item.content}</p>
-                <div className="flex items-center gap-3 mt-2">
-                  <span className="text-[10px] text-[#A1A1AA] flex items-center gap-1">
-                    <MessageSquare className="w-3 h-3" /> {item.channel}
-                  </span>
-                  <span className={`text-[10px] flex items-center gap-1 ${getSentimentColor(item.sentiment)}`}>
-                    <div className={`w-1.5 h-1.5 rounded-full ${getSentimentBg(item.sentiment)}`}></div>
-                    {item.sentiment}
-                  </span>
-                  <span className="text-[10px] text-[#71717A]">{item.createdAt}</span>
+            {latestFeedback.length === 0 ? (
+              <p className="text-xs text-[#71717A] text-center py-8">No recent feedback logged yet.</p>
+            ) : (
+              latestFeedback.map((item) => (
+                <div key={item.id} className="pb-4 border-b border-[#222222] last:border-0 last:pb-0">
+                  <p className="text-sm text-[#FAFAFA] truncate">{item.content}</p>
+                  <div className="flex items-center gap-3 mt-2">
+                    <span className="text-[10px] text-[#A1A1AA] flex items-center gap-1">
+                      <MessageSquare className="w-3 h-3" /> {item.channel}
+                    </span>
+                    <span className={`text-[10px] flex items-center gap-1 ${getSentimentColor(item.sentiment)}`}>
+                      <div className={`w-1.5 h-1.5 rounded-full ${getSentimentBg(item.sentiment)}`}></div>
+                      {item.sentiment}
+                    </span>
+                    <span className="text-[10px] text-[#71717A]">{new Date(item.createdAt).toLocaleDateString()}</span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </div>

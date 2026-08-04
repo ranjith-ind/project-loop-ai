@@ -21,6 +21,19 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     data: { role },
     select: { id: true, name: true, email: true, role: true },
   });
+  
+  // Create audit log entry
+  await db.auditLog.create({
+    data: {
+      action: 'USER_ROLE_UPDATED',
+      entityType: 'User',
+      entityId: params.id,
+      metadata: JSON.stringify({ userId: params.id, email: target.email, oldRole: target.role, newRole: role }),
+      userId: session!.id,
+      workspaceId: session!.workspaceId,
+    },
+  });
+
   return NextResponse.json({ user });
 }
 
@@ -34,6 +47,20 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
   // Verify user is in same workspace
   const target = await db.user.findFirst({ where: { id: params.id, workspaceId: session!.workspaceId } });
   if (!target) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  
   await db.user.delete({ where: { id: params.id } });
+
+  // Create audit log entry
+  await db.auditLog.create({
+    data: {
+      action: 'USER_REMOVED',
+      entityType: 'User',
+      entityId: params.id,
+      metadata: JSON.stringify({ userId: params.id, name: target.name, email: target.email }),
+      userId: session!.id,
+      workspaceId: session!.workspaceId,
+    },
+  });
+
   return NextResponse.json({ success: true });
 }

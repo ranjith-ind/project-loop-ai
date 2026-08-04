@@ -25,6 +25,7 @@ export const FeedbackCreateSchema = z.object({
   country: z.string().optional(),
   sourceRef: z.string().optional(),
   priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  status: z.enum(['NEW', 'REVIEWED', 'ACTIONED']).optional(),
 });
 
 export const FeedbackUpdateSchema = z.object({
@@ -48,6 +49,8 @@ export const ThemeUpdateSchema = z.object({
 
 export const WorkspaceUpdateSchema = z.object({
   name: z.string().min(2, 'Workspace name must be at least 2 characters').max(100),
+  logo: z.string().optional().nullable(),
+  description: z.string().optional().nullable(),
 });
 
 export const ReportCreateSchema = z.object({

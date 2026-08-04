@@ -8,6 +8,19 @@ export const metadata: Metadata = {
   title: 'LOOP — AI Customer Feedback Intelligence',
   description:
     'LOOP uses AI to automatically classify, cluster, and synthesize customer feedback at scale — so your team can focus on building, not reading tickets.',
+  openGraph: {
+    title: 'LOOP — AI Customer Feedback Intelligence',
+    description: 'LOOP uses AI to automatically classify, cluster, and synthesize customer feedback at scale.',
+    url: 'https://loop-ai.com',
+    siteName: 'LOOP AI',
+    locale: 'en_US',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'LOOP — AI Customer Feedback Intelligence',
+    description: 'LOOP uses AI to automatically classify, cluster, and synthesize customer feedback at scale.',
+  },
 };
 
 export default function RootLayout({

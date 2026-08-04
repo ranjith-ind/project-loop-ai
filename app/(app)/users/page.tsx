@@ -1,21 +1,21 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { UserPlus, Trash2, Mail, ShieldAlert, FileSearch, Eye } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { UserPlus, Trash2, Mail, ShieldAlert, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface User {
   id: string;
   name: string;
   email: string;
-  role: 'Admin' | 'Analyst' | 'Viewer';
-  joinedAt: string;
-  lastActive: string | null;
+  role: 'ADMIN' | 'ANALYST' | 'VIEWER';
+  createdAt: string;
+  lastActiveAt: string | null;
 }
 
 interface Invitation {
   id: string;
   email: string;
-  role: 'Analyst' | 'Viewer';
+  role: 'ADMIN' | 'ANALYST' | 'VIEWER';
   expiresAt: string;
   token?: string;
 }
@@ -23,33 +23,41 @@ interface Invitation {
 export default function UsersPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [filterRole, setFilterRole] = useState<'All' | 'Admin' | 'Analyst' | 'Viewer'>('All');
+  const [filterRole, setFilterRole] = useState<'All' | 'ADMIN' | 'ANALYST' | 'VIEWER'>('All');
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
   const [mutationError, setMutationError] = useState('');
   
+  // Search & Pagination
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalUsers, setTotalUsers] = useState(0);
+
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'ANALYST' | 'VIEWER'>('ANALYST');
+  const [inviting, setInviting] = useState(false);
+  const [inviteResultToken, setInviteResultToken] = useState<string | null>(null);
+
   const showMutationError = (msg: string) => {
     setMutationError(msg);
     setTimeout(() => setMutationError(''), 4000);
   };
-  
-  const [showInviteModal, setShowInviteModal] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'Analyst' | 'Viewer'>('Analyst');
-  const [inviting, setInviting] = useState(false);
-  const [inviteResultToken, setInviteResultToken] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchUsers();
-    fetchInvitations();
-  }, []);
-
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async (pageNum = page, searchQuery = search) => {
+    setLoading(true);
+    setFetchError('');
     try {
-      const res = await fetch('/api/users');
+      const query = new URLSearchParams({
+        page: String(pageNum),
+        limit: '10',
+        search: searchQuery,
+      });
+      const res = await fetch(`/api/users?${query.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setUsers(data.users || []);
+        setTotalUsers(data.total || 0);
       } else {
         setFetchError('Failed to load members. Please refresh.');
       }
@@ -59,7 +67,7 @@ export default function UsersPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, search]);
 
   const fetchInvitations = async () => {
     try {
@@ -73,7 +81,20 @@ export default function UsersPage() {
     }
   };
 
+  useEffect(() => {
+    fetchUsers();
+    fetchInvitations();
+  }, [page]);
+
+  const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const val = e.target.value;
+    setSearch(val);
+    setPage(1);
+    fetchUsers(1, val);
+  };
+
   const handleRoleChange = async (userId: string, newRole: string) => {
+    setMutationError('');
     try {
       const res = await fetch(`/api/users/${userId}`, {
         method: 'PUT',
@@ -82,19 +103,27 @@ export default function UsersPage() {
       });
       if (res.ok) {
         setUsers(users.map(u => u.id === userId ? { ...u, role: newRole as any } : u));
+      } else {
+        const err = await res.json();
+        showMutationError(err.error || 'Failed to update role');
       }
     } catch (error) {
       console.error('Failed to update role', error);
+      showMutationError('Network error — could not update role');
     }
   };
 
   const handleDeleteUser = async (userId: string) => {
+    setMutationError('');
     try {
       const res = await fetch(`/api/users/${userId}`, { method: 'DELETE' });
       if (res.ok) {
         setUsers(users.filter(u => u.id !== userId));
+        setPage(1);
+        await fetchUsers(1);
       } else {
-        showMutationError('Failed to delete user. Please try again.');
+        const err = await res.json();
+        showMutationError(err.error || 'Failed to delete user');
       }
     } catch (error) {
       console.error('Failed to delete user', error);
@@ -103,12 +132,14 @@ export default function UsersPage() {
   };
 
   const handleCancelInvite = async (invitationId: string) => {
+    setMutationError('');
     try {
       const res = await fetch(`/api/users/invite?invitationId=${invitationId}`, { method: 'DELETE' });
       if (res.ok) {
         setInvitations(invitations.filter(i => i.id !== invitationId));
       } else {
-        showMutationError('Failed to cancel invitation. Please try again.');
+        const err = await res.json();
+        showMutationError(err.error || 'Failed to cancel invitation');
       }
     } catch (error) {
       console.error('Failed to cancel invitation', error);
@@ -132,6 +163,9 @@ export default function UsersPage() {
           setInviteResultToken(data.invitation.token);
         }
         await fetchInvitations();
+      } else {
+        const err = await res.json();
+        alert(err.error || 'Failed to send invite');
       }
     } catch (error) {
       console.error('Failed to send invite', error);
@@ -143,7 +177,7 @@ export default function UsersPage() {
   const closeInviteModal = () => {
     setShowInviteModal(false);
     setInviteEmail('');
-    setInviteRole('Analyst');
+    setInviteRole('ANALYST');
     setInviteResultToken(null);
   };
 
@@ -157,13 +191,15 @@ export default function UsersPage() {
     return name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase();
   };
 
+  const totalPages = Math.ceil(totalUsers / 10);
+
   return (
     <div className="max-w-6xl mx-auto py-8 px-6 pb-24 h-full overflow-y-auto bg-[#0A0A0A]">
       {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
           <h1 className="text-2xl font-semibold text-[#FAFAFA]">Team & Permissions</h1>
-          <p className="text-sm text-[#A1A1AA] mt-1">{users.length} members in workspace</p>
+          <p className="text-sm text-[#A1A1AA] mt-1">{totalUsers} members in workspace</p>
         </div>
         <button
           onClick={() => setShowInviteModal(true)}
@@ -174,21 +210,33 @@ export default function UsersPage() {
         </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 mb-6">
-        {['All', 'Admin', 'Analyst', 'Viewer'].map((role) => (
-          <button
-            key={role}
-            onClick={() => setFilterRole(role as any)}
-            className={`px-4 py-2 text-sm rounded-full transition-all duration-200 ${
-              filterRole === role
-                ? 'bg-[#1F1F1F] text-[#FAFAFA] font-medium'
-                : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#111111]'
-            }`}
-          >
-            {role}
-          </button>
-        ))}
+      {/* Search & Tabs Filter bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+        <div className="flex items-center gap-2">
+          {['All', 'ADMIN', 'ANALYST', 'VIEWER'].map((role) => (
+            <button
+              key={role}
+              onClick={() => setFilterRole(role as any)}
+              className={`px-4 py-2 text-xs rounded-full transition-all duration-200 uppercase tracking-wider font-semibold ${
+                filterRole === role
+                  ? 'bg-[#1F1F1F] text-[#FAFAFA]'
+                  : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-[#111111]'
+              }`}
+            >
+              {role === 'All' ? 'All Roles' : role}
+            </button>
+          ))}
+        </div>
+        <div className="relative w-full md:w-64">
+          <Search className="absolute left-3 top-2.5 w-4 h-4 text-[#71717A]" />
+          <input
+            type="text"
+            placeholder="Search members..."
+            value={search}
+            onChange={handleSearchChange}
+            className="w-full bg-[#111111] border border-[#2A2A2A] text-xs text-[#FAFAFA] placeholder:text-[#71717A] rounded-[8px] pl-9 pr-3.5 py-2 focus:border-[#3B3B3B] focus:outline-none"
+          />
+        </div>
       </div>
 
       {/* Error states */}
@@ -204,7 +252,7 @@ export default function UsersPage() {
       )}
 
       {/* Table */}
-      <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] overflow-hidden mb-12">
+      <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] overflow-hidden mb-8">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -245,14 +293,14 @@ export default function UsersPage() {
                         onChange={(e) => handleRoleChange(user.id, e.target.value)}
                         className="bg-[#111111] border border-[#2A2A2A] text-[#FAFAFA] text-xs rounded-md px-2 py-1.5 focus:outline-none focus:border-[#3B3B3B] cursor-pointer"
                       >
-                        <option value="Admin">Admin</option>
-                        <option value="Analyst">Analyst</option>
-                        <option value="Viewer">Viewer</option>
+                        <option value="ADMIN">Admin</option>
+                        <option value="ANALYST">Analyst</option>
+                        <option value="VIEWER">Viewer</option>
                       </select>
                     </td>
-                    <td className="px-6 py-4 text-sm text-[#A1A1AA]">{formatDate(user.joinedAt)}</td>
+                    <td className="px-6 py-4 text-sm text-[#A1A1AA]">{formatDate(user.createdAt)}</td>
                     <td className="px-6 py-4 text-sm text-[#A1A1AA]">
-                      {user.lastActive ? `${user.lastActive} days ago` : 'Never'}
+                      {user.lastActiveAt ? formatDate(user.lastActiveAt) : 'Never'}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <button
@@ -268,6 +316,27 @@ export default function UsersPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination controls */}
+        {totalPages > 1 && (
+          <div className="p-4 border-t border-[#2A2A2A] flex items-center justify-between bg-[#111111]/30">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage(p => Math.max(1, p - 1))}
+              className="p-1.5 border border-[#2A2A2A] rounded-[8px] hover:bg-[#1F1F1F] text-[#A1A1AA] disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-xs text-[#71717A]">Page {page} of {totalPages}</span>
+            <button
+              disabled={page >= totalPages}
+              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              className="p-1.5 border border-[#2A2A2A] rounded-[8px] hover:bg-[#1F1F1F] text-[#A1A1AA] disabled:opacity-30 disabled:hover:bg-transparent"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Pending Invitations */}
@@ -288,9 +357,18 @@ export default function UsersPage() {
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button className="text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] px-3 py-1.5 rounded-md hover:bg-[#1F1F1F] transition-colors">
-                      Resend
-                    </button>
+                    {invite.token && (
+                      <button 
+                        onClick={() => {
+                          const url = `${window.location.origin}/accept-invite?token=${invite.token}`;
+                          navigator.clipboard.writeText(url);
+                          alert('Invite link copied to clipboard!');
+                        }}
+                        className="text-xs font-medium text-[#A1A1AA] hover:text-[#FAFAFA] px-3 py-1.5 rounded-md hover:bg-[#1F1F1F] transition-colors"
+                      >
+                        Copy Link
+                      </button>
+                    )}
                     <button
                       onClick={() => handleCancelInvite(invite.id)}
                       className="text-xs font-medium text-[#DC2626] hover:text-[#DC2626] px-3 py-1.5 rounded-md hover:bg-[#DC2626]/10 transition-colors"
@@ -306,30 +384,18 @@ export default function UsersPage() {
       )}
 
       {/* Role Descriptions */}
-      <div>
-        <h2 className="text-lg font-medium text-[#FAFAFA] mb-4">Roles & Permissions</h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
-            <div className="w-10 h-10 rounded-full bg-[#FAFAFA]/10 flex items-center justify-center mb-4 border border-[#FAFAFA]/20">
-              <ShieldAlert className="w-5 h-5 text-[#FAFAFA]" />
-            </div>
-            <h3 className="text-sm font-semibold text-[#FAFAFA] mb-2">Admin</h3>
-            <p className="text-sm text-[#A1A1AA] leading-relaxed">Full access. Manage team, settings, view all data.</p>
-          </div>
-          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
-            <div className="w-10 h-10 rounded-full bg-[#1F1F1F] flex items-center justify-center mb-4 border border-[#2A2A2A]">
-              <FileSearch className="w-5 h-5 text-[#FAFAFA]" />
-            </div>
-            <h3 className="text-sm font-semibold text-[#FAFAFA] mb-2">Analyst</h3>
-            <p className="text-sm text-[#A1A1AA] leading-relaxed">Can upload feedback, run AI, manage content.</p>
-          </div>
-          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
-            <div className="w-10 h-10 rounded-full bg-[#1F1F1F] flex items-center justify-center mb-4 border border-[#2A2A2A]">
-              <Eye className="w-5 h-5 text-[#FAFAFA]" />
-            </div>
-            <h3 className="text-sm font-semibold text-[#FAFAFA] mb-2">Viewer</h3>
-            <p className="text-sm text-[#A1A1AA] leading-relaxed">Read-only access to all workspace data.</p>
-          </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6 bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6">
+        <div>
+          <h3 className="text-sm font-semibold text-[#FAFAFA] flex items-center gap-2"><ShieldAlert className="w-4 h-4 text-[#71717A]" /> Administrators</h3>
+          <p className="text-xs text-[#71717A] mt-2 leading-relaxed">Full access to modify team members, integrations, billing configurations, and workspace settings.</p>
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold text-[#FAFAFA] flex items-center gap-2"><ShieldAlert className="w-4 h-4 text-[#71717A]" /> Analysts</h3>
+          <p className="text-xs text-[#71717A] mt-2 leading-relaxed">Can submit data imports, trigger themes calculations, build dynamic queries, and generate report layouts.</p>
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold text-[#FAFAFA] flex items-center gap-2"><ShieldAlert className="w-4 h-4 text-[#71717A]" /> Viewers</h3>
+          <p className="text-xs text-[#71717A] mt-2 leading-relaxed">Read-only layout permissions. Can browse the dashboard, look up existing reports, and inspect classifications.</p>
         </div>
       </div>
 
@@ -338,73 +404,76 @@ export default function UsersPage() {
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] p-6 max-w-md w-full shadow-2xl">
             <h2 className="text-lg font-semibold text-[#FAFAFA] mb-5">Invite Team Member</h2>
-            
-            {inviteResultToken ? (
-              <div className="space-y-4">
-                <div className="bg-[#16A34A]/10 border border-[#16A34A]/20 rounded-[10px] p-4 text-[#16A34A] text-sm">
-                  Invitation created successfully!
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Magic Link Token (Dev Mode)</label>
-                  <div className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] p-3 font-mono text-xs text-[#FAFAFA] break-all select-all">
-                    {inviteResultToken}
+            <form onSubmit={handleInvite} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Email Address</label>
+                <input
+                  required
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="e.g. name@company.com"
+                  className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3B3B3B] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Role Permission</label>
+                <select
+                  value={inviteRole}
+                  onChange={e => setInviteRole(e.target.value as any)}
+                  className="w-full bg-[#111111] border border-[#2A2A2A] text-[#FAFAFA] text-sm rounded-[10px] px-3.5 py-2.5 focus:border-[#3B3B3B] focus:outline-none"
+                >
+                  <option value="ADMIN">Admin</option>
+                  <option value="ANALYST">Analyst</option>
+                  <option value="VIEWER">Viewer</option>
+                </select>
+              </div>
+
+              {inviteResultToken && (
+                <div className="mt-3 p-3 bg-white/5 border border-[#2A2A2A] rounded-[8px] text-xs space-y-1">
+                  <div className="text-[#A1A1AA]">Direct Invitation Link:</div>
+                  <div className="text-[#FAFAFA] font-mono select-all break-all bg-black/40 p-2 rounded border border-[#2A2A2A]">
+                    {window.location.origin}/accept-invite?token={inviteResultToken}
                   </div>
                 </div>
-                <div className="pt-4 flex justify-end">
-                  <button
-                    onClick={closeInviteModal}
-                    className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-all"
-                  >
-                    Done
-                  </button>
-                </div>
+              )}
+
+              <div className="pt-4 flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={closeInviteModal}
+                  className="border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] transition-all"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={inviting}
+                  className="flex items-center gap-2 bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-all disabled:opacity-70"
+                >
+                  {inviting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Inviting...
+                    </>
+                  ) : (
+                    'Send Invitation'
+                  )}
+                </button>
               </div>
-            ) : (
-              <form onSubmit={handleInvite} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Email Address</label>
-                  <input
-                    required
-                    type="email"
-                    value={inviteEmail}
-                    onChange={(e) => setInviteEmail(e.target.value)}
-                    placeholder="colleague@company.com"
-                    className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] placeholder:text-[#71717A] focus:border-[#3B3B3B] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#A1A1AA] mb-1.5">Role</label>
-                  <select
-                    value={inviteRole}
-                    onChange={(e) => setInviteRole(e.target.value as any)}
-                    className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none"
-                  >
-                    <option value="Analyst">Analyst</option>
-                    <option value="Viewer">Viewer</option>
-                  </select>
-                  <p className="text-xs text-[#71717A] mt-2">Admins must be added by a super admin.</p>
-                </div>
-                <div className="pt-4 flex justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={closeInviteModal}
-                    className="border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={inviting || !inviteEmail}
-                    className="flex items-center gap-2 bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2.5 text-sm font-medium hover:opacity-90 transition-all disabled:opacity-70"
-                  >
-                    {inviting ? 'Sending...' : 'Send Invitation'}
-                  </button>
-                </div>
-              </form>
-            )}
+            </form>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function Loader2(props: any) {
+  return (
+    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="animate-spin">
+      <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+    </svg>
   );
 }

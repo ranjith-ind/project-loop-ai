@@ -1,7 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { Sparkles, Edit2, Trash2, ArrowRight, Plus, X, Tag, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
+import { 
+  Sparkles, Edit2, Trash2, ArrowRight, Plus, X, Tag, 
+  CheckCircle2, Loader2, AlertCircle, Search, 
+  TrendingUp, TrendingDown, Activity 
+} from 'lucide-react';
 
 interface Theme {
   id: string;
@@ -12,7 +16,11 @@ interface Theme {
   neg: number;
   neu: number;
   createdAt: string;
-  // Spike detection fields (from API — may be absent on optimistic-created themes)
+  avgSentimentScore: number;
+  avgPriority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  lastUpdated: string;
+  trend: 'GROWING' | 'STABLE' | 'DECLINING';
+  confidence: number;
   previousCount?: number;
   growth?: number;
   growthPercent?: number;
@@ -29,6 +37,13 @@ export default function ThemesPage() {
   const [themes, setThemes] = useState<Theme[]>([]);
   const [loading, setLoading] = useState(true);
   const [clustering, setClustering] = useState(false);
+
+  // Filters and sorting
+  const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'count' | 'name' | 'sentiment' | 'priority'>('count');
+  const [filterSentiment, setFilterSentiment] = useState<string>('ALL');
+  const [filterPriority, setFilterPriority] = useState<string>('ALL');
+  const [filterSpike, setFilterSpike] = useState<string>('ALL');
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -167,6 +182,35 @@ export default function ThemesPage() {
     setEditDesc(t.description || '');
   };
 
+  const filteredThemes = themes.filter(theme => {
+    const matchesSearch = theme.name.toLowerCase().includes(search.toLowerCase()) || 
+      (theme.description || '').toLowerCase().includes(search.toLowerCase());
+    
+    const matchesSentiment = filterSentiment === 'ALL' ||
+      (filterSentiment === 'POS' && theme.pos > 50) ||
+      (filterSentiment === 'NEG' && theme.neg > 50) ||
+      (filterSentiment === 'NEU' && theme.neu > 50);
+
+    const matchesPriority = filterPriority === 'ALL' || theme.avgPriority === filterPriority;
+    
+    const matchesSpike = filterSpike === 'ALL' || 
+      (filterSpike === 'SPIKES' && theme.isSpike);
+
+    return matchesSearch && matchesSentiment && matchesPriority && matchesSpike;
+  }).sort((a, b) => {
+    if (sortBy === 'name') {
+      return a.name.localeCompare(b.name);
+    }
+    if (sortBy === 'sentiment') {
+      return b.avgSentimentScore - a.avgSentimentScore;
+    }
+    if (sortBy === 'priority') {
+      const pVal = (p: string) => p === 'CRITICAL' ? 4 : p === 'HIGH' ? 3 : p === 'MEDIUM' ? 2 : 1;
+      return pVal(b.avgPriority) - pVal(a.avgPriority);
+    }
+    return b.count - a.count; // default 'count'
+  });
+
   return (
     <div className="p-8 max-w-[1200px] mx-auto">
       {/* Toast Container */}
@@ -216,6 +260,59 @@ export default function ThemesPage() {
         </div>
       </div>
 
+      {/* Search & Filters */}
+      <div className="bg-[#131313] border border-[#2A2A2A] rounded-[14px] p-4 flex flex-wrap gap-4 items-center mb-6">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-4 h-4 absolute left-3.5 top-3.5 text-[#71717A]" />
+          <input
+            type="text"
+            placeholder="Search themes..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] pl-10 pr-3.5 py-2 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none placeholder:text-[#71717A] transition-colors"
+          />
+        </div>
+        <select 
+          value={sortBy} 
+          onChange={e => setSortBy(e.target.value as any)} 
+          className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors"
+        >
+          <option value="count">Most Feedback</option>
+          <option value="name">Theme Name</option>
+          <option value="sentiment">Sentiment Score</option>
+          <option value="priority">Priority</option>
+        </select>
+        <select 
+          value={filterSentiment} 
+          onChange={e => setFilterSentiment(e.target.value)} 
+          className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors"
+        >
+          <option value="ALL">All Sentiment</option>
+          <option value="POS">Positive Predominant (&gt;50%)</option>
+          <option value="NEG">Negative Predominant (&gt;50%)</option>
+          <option value="NEU">Neutral Predominant (&gt;50%)</option>
+        </select>
+        <select 
+          value={filterPriority} 
+          onChange={e => setFilterPriority(e.target.value)} 
+          className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors"
+        >
+          <option value="ALL">All Priorities</option>
+          <option value="CRITICAL">Critical Priority</option>
+          <option value="HIGH">High Priority</option>
+          <option value="MEDIUM">Medium Priority</option>
+          <option value="LOW">Low Priority</option>
+        </select>
+        <select 
+          value={filterSpike} 
+          onChange={e => setFilterSpike(e.target.value)} 
+          className="bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none transition-colors"
+        >
+          <option value="ALL">All Trends</option>
+          <option value="SPIKES">Spikes Only</option>
+        </select>
+      </div>
+
       {/* Loading skeleton */}
       {loading && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -234,41 +331,52 @@ export default function ThemesPage() {
       )}
 
       {/* Empty state */}
-      {!loading && themes.length === 0 && (
+      {!loading && filteredThemes.length === 0 && (
         <div className="flex flex-col items-center justify-center py-24 text-center">
           <div className="w-14 h-14 bg-[#181818] border border-[#2A2A2A] rounded-[16px] flex items-center justify-center mb-5">
             <Tag className="w-7 h-7 text-[#3B3B3B]" />
           </div>
-          <h2 className="text-base font-semibold text-[#FAFAFA] mb-1.5">No themes yet</h2>
+          <h2 className="text-base font-semibold text-[#FAFAFA] mb-1.5">No themes matched</h2>
           <p className="text-sm text-[#71717A] max-w-xs mb-6">
-            Run AI clustering to auto-generate themes from your feedback, or create one manually.
+            Try adjusting your search query, sentiment filter, or sorting criteria.
           </p>
-          <div className="flex gap-3">
-            <button
-              onClick={handleCluster}
-              disabled={clustering}
-              className="flex items-center gap-2 border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2.5 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] transition-all duration-200 disabled:opacity-50"
-            >
-              <Sparkles className="w-4 h-4" /> Auto-Cluster with AI
-            </button>
-            <button
-              onClick={() => setIsCreateOpen(true)}
-              className="flex items-center gap-2 bg-[#FAFAFA] text-[#0A0A0A] text-sm font-medium px-4 py-2.5 rounded-[10px] hover:opacity-90"
-            >
-              <Plus className="w-4 h-4" /> Create Theme
-            </button>
-          </div>
+          <button
+            onClick={() => {
+              setSearch('');
+              setSortBy('count');
+              setFilterSentiment('ALL');
+              setFilterPriority('ALL');
+              setFilterSpike('ALL');
+            }}
+            className="flex items-center gap-2 border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2.5 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA]"
+          >
+            Clear Filters
+          </button>
         </div>
       )}
 
       {/* Themes Grid */}
-      {!loading && themes.length > 0 && (
+      {!loading && filteredThemes.length > 0 && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {themes.map((theme) => {
-            const total = theme.count || 1;
-            const posWidth = Math.round((theme.pos / total) * 100);
-            const negWidth = Math.round((theme.neg / total) * 100);
-            const neuWidth = 100 - posWidth - negWidth;
+          {filteredThemes.map((theme) => {
+            const total = theme.count || 0;
+            const posWidth = theme.pos;
+            const negWidth = theme.neg;
+            const neuWidth = theme.neu;
+
+            const sentimentColor = theme.avgSentimentScore > 0.1 
+              ? 'text-[#16A34A] bg-[#16A34A]/10 border-[#16A34A]/20' 
+              : theme.avgSentimentScore < -0.1 
+              ? 'text-[#DC2626] bg-[#DC2626]/10 border-[#DC2626]/20' 
+              : 'text-[#71717A] bg-[#1F1F1F] border-[#2A2A2A]';
+
+            const priorityColor = theme.avgPriority === 'CRITICAL'
+              ? 'text-[#DC2626] bg-[#DC2626]/10 border-[#DC2626]/20 font-bold'
+              : theme.avgPriority === 'HIGH'
+              ? 'text-[#D97706] bg-[#D97706]/10 border-[#D97706]/20 font-semibold'
+              : theme.avgPriority === 'MEDIUM'
+              ? 'text-[#FAFAFA] bg-[#1F1F1F] border-[#2A2A2A]'
+              : 'text-[#71717A] bg-transparent border-[#2A2A2A]';
 
             return (
               <div
@@ -298,52 +406,54 @@ export default function ThemesPage() {
                   </div>
                 </div>
 
-                {/* Feedback count + spike detection */}
-                <div className="mb-4 flex items-center gap-2 flex-wrap">
+                {/* Sub-header metrics: count, priority, sentiment badge */}
+                <div className="flex flex-wrap items-center gap-2 mb-4">
                   <span className="inline-flex items-center bg-[#1F1F1F] border border-[#2A2A2A] text-[#A1A1AA] text-xs px-2.5 py-1 rounded-[6px] font-medium">
-                    {theme.count} feedback item{theme.count !== 1 ? 's' : ''}
+                    {total} feedback item{total !== 1 ? 's' : ''}
                   </span>
 
-                  {/* 🔥 Spike badge — only when isSpike is true */}
-                  {theme.isSpike && (
-                    <span className="inline-flex items-center gap-1 bg-[#D97706]/10 border border-[#D97706]/30 text-[#D97706] text-[10px] font-semibold px-2 py-0.5 rounded-[6px] uppercase tracking-wide">
-                      🔥 Spike
-                    </span>
-                  )}
+                  <span className={`inline-flex items-center border text-[10px] px-2 py-0.5 rounded-[6px] uppercase tracking-wide ${priorityColor}`}>
+                    {theme.avgPriority}
+                  </span>
 
-                  {/* Growth indicator — shown whenever growthPercent is present */}
-                  {typeof theme.growthPercent === 'number' && (
-                    <span
-                      className={`text-[10px] font-medium ${
-                        theme.growthPercent > 0
-                          ? 'text-[#16A34A]'
-                          : theme.growthPercent < 0
-                          ? 'text-[#DC2626]'
-                          : 'text-[#71717A]'
-                      }`}
-                      title={`Previous 14 days: ${theme.previousCount ?? 0} items`}
-                    >
-                      {theme.growthPercent > 0
-                        ? `↑ +${theme.growthPercent}%`
-                        : theme.growthPercent < 0
-                        ? `↓ ${theme.growthPercent}%`
-                        : '— unchanged'}
+                  <span className={`inline-flex items-center border text-[10px] px-2 py-0.5 rounded-[6px] font-mono ${sentimentColor}`}>
+                    {theme.avgSentimentScore > 0 ? '+' : ''}{theme.avgSentimentScore.toFixed(2)}
+                  </span>
+                </div>
+
+                {/* Performance indicators: confidence & trend */}
+                <div className="grid grid-cols-2 gap-2 mb-4 bg-[#111111] border border-[#2A2A2A] rounded-xl p-2.5">
+                  <div>
+                    <span className="block text-[9px] text-[#71717A] uppercase tracking-wider">Confidence</span>
+                    <span className="text-xs font-semibold text-[#FAFAFA]">{theme.confidence}% AI match</span>
+                  </div>
+                  <div>
+                    <span className="block text-[9px] text-[#71717A] uppercase tracking-wider">Trend</span>
+                    <span className="flex items-center gap-1 text-xs font-semibold text-[#FAFAFA]">
+                      {theme.trend === 'GROWING' ? (
+                        <TrendingUp className="w-3.5 h-3.5 text-[#16A34A]" />
+                      ) : theme.trend === 'DECLINING' ? (
+                        <TrendingDown className="w-3.5 h-3.5 text-[#DC2626]" />
+                      ) : (
+                        <Activity className="w-3.5 h-3.5 text-[#71717A]" />
+                      )}
+                      {theme.trend}
                     </span>
-                  )}
+                  </div>
                 </div>
 
                 {/* Sentiment bar */}
-                {theme.count > 0 && (
+                {total > 0 && (
                   <div className="mb-4">
-                    <div className="flex h-1.5 rounded-full overflow-hidden gap-0.5">
-                      {posWidth > 0 && <div className="h-full bg-[#16A34A] rounded-full" style={{ width: `${posWidth}%` }} />}
-                      {negWidth > 0 && <div className="h-full bg-[#DC2626] rounded-full" style={{ width: `${negWidth}%` }} />}
-                      {neuWidth > 0 && <div className="h-full bg-[#3B3B3B] rounded-full" style={{ width: `${neuWidth}%` }} />}
+                    <div className="flex h-1.5 rounded-full overflow-hidden bg-[#2A2A2A] gap-0.5">
+                      {posWidth > 0 && <div className="h-full bg-[#16A34A]" style={{ width: `${posWidth}%` }} />}
+                      {negWidth > 0 && <div className="h-full bg-[#DC2626]" style={{ width: `${negWidth}%` }} />}
+                      {neuWidth > 0 && <div className="h-full bg-[#3B3B3B]" style={{ width: `${neuWidth}%` }} />}
                     </div>
-                    <div className="flex items-center gap-3 mt-2">
-                      <span className="text-[10px] text-[#16A34A]">▲ {posWidth}%</span>
-                      <span className="text-[10px] text-[#DC2626]">▼ {negWidth}%</span>
-                      <span className="text-[10px] text-[#71717A]">~ {neuWidth}%</span>
+                    <div className="flex justify-between items-center mt-2 text-[10px] text-[#71717A]">
+                      <span className="text-[#16A34A] font-medium">▲ {posWidth}%</span>
+                      <span className="text-[#DC2626] font-medium">▼ {negWidth}%</span>
+                      <span>~ {neuWidth}%</span>
                     </div>
                   </div>
                 )}
@@ -351,11 +461,11 @@ export default function ThemesPage() {
                 {/* Footer */}
                 <div className="flex items-center justify-between mt-auto pt-3 border-t border-[#222222]">
                   <span className="text-[10px] text-[#71717A]">
-                    {new Date(theme.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    Last updated: {new Date(theme.lastUpdated || theme.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                   </span>
                   <a
                     href={`/inbox?theme=${encodeURIComponent(theme.name)}`}
-                    className="flex items-center gap-1 text-xs text-[#71717A] hover:text-[#FAFAFA] transition-colors"
+                    className="flex items-center gap-1 text-xs text-[#71717A] hover:text-[#FAFAFA] transition-colors font-medium"
                   >
                     View feedback <ArrowRight className="w-3 h-3" />
                   </a>

@@ -13,8 +13,27 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
+    const { searchParams } = new URL(req.url);
+    const search = searchParams.get('search') || '';
+    const page = parseInt(searchParams.get('page') || '1', 10);
+    const limit = parseInt(searchParams.get('limit') || '10', 10);
+    const skip = (page - 1) * limit;
+
+    const where: any = {
+      workspaceId: session.workspaceId,
+    };
+
+    if (search) {
+      where.OR = [
+        { name: { contains: search } },
+        { email: { contains: search } },
+      ];
+    }
+
+    const total = await db.user.count({ where });
+
     const users = await db.user.findMany({
-      where: { workspaceId: session.workspaceId },
+      where,
       select: {
         id: true,
         name: true,
@@ -23,9 +42,12 @@ export async function GET(req: NextRequest) {
         createdAt: true,
         lastActiveAt: true,
       },
+      orderBy: { createdAt: 'desc' },
+      skip,
+      take: limit,
     });
 
-    return NextResponse.json({ users });
+    return NextResponse.json({ users, total, page, limit });
   } catch (error) {
     console.error('[GET /api/users]', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

@@ -56,8 +56,10 @@ export default function InboxPage() {
   const [newContent, setNewContent] = useState('');
   const [newChannel, setNewChannel] = useState('Support ticket');
   const [newPriority, setNewPriority] = useState('');
+  const [newStatus, setNewStatus] = useState('NEW');
   const [newCustomerLabel, setNewCustomerLabel] = useState('');
   const [newCompany, setNewCompany] = useState('');
+  const [newCountry, setNewCountry] = useState('');
   const [addingFeedback, setAddingFeedback] = useState(false);
   const [addError, setAddError] = useState('');
 
@@ -160,6 +162,8 @@ export default function InboxPage() {
           channel: newChannel,
           customerLabel: newCustomerLabel,
           company: newCompany,
+          country: newCountry,
+          status: newStatus,
           ...(newPriority && { priority: newPriority }),
         }),
       });
@@ -168,8 +172,10 @@ export default function InboxPage() {
         setNewContent('');
         setNewChannel('Support ticket');
         setNewPriority('');
+        setNewStatus('NEW');
         setNewCustomerLabel('');
         setNewCompany('');
+        setNewCountry('');
         fetchFeedback();
       } else {
         const data = await res.json();
@@ -681,7 +687,7 @@ export default function InboxPage() {
             </div>
             <div className="p-5 space-y-4">
               <div>
-                <label className="block text-sm text-[#A1A1AA] mb-1.5">Content</label>
+                <label className="block text-sm text-[#A1A1AA] mb-1.5">Feedback Text *</label>
                 <textarea 
                   rows={4}
                   value={newContent}
@@ -692,33 +698,48 @@ export default function InboxPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Channel</label>
-                  <select value={newChannel} onChange={(e) => setNewChannel(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
-                    <option>Support ticket</option>
-                    <option>Sales call note</option>
-                    <option>NPS survey</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Priority Override</label>
-                  <select value={newPriority} onChange={(e) => setNewPriority(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
-                    <option value="">Auto-detect (AI)</option>
-                    <option value="CRITICAL">CRITICAL</option>
-                    <option value="HIGH">HIGH</option>
-                    <option value="MEDIUM">MEDIUM</option>
-                    <option value="LOW">LOW</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
                   <label className="block text-sm text-[#A1A1AA] mb-1.5">Customer Name</label>
-                  <input type="text" value={newCustomerLabel} onChange={(e) => setNewCustomerLabel(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
+                  <input type="text" value={newCustomerLabel} onChange={(e) => setNewCustomerLabel(e.target.value)} placeholder="Jane Doe" className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
                 </div>
                 <div>
                   <label className="block text-sm text-[#A1A1AA] mb-1.5">Company</label>
-                  <input type="text" value={newCompany} onChange={(e) => setNewCompany(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
+                  <input type="text" value={newCompany} onChange={(e) => setNewCompany(e.target.value)} placeholder="Acme Corp" className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
                 </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Channel</label>
+                  <select value={newChannel} onChange={(e) => setNewChannel(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
+                    <option value="Support ticket">Support ticket</option>
+                    <option value="App store review">App store review</option>
+                    <option value="NPS survey">NPS survey</option>
+                    <option value="Sales call note">Sales call note</option>
+                    <option value="Community post">Community post</option>
+                    <option value="G2 Review">G2 Review</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Country</label>
+                  <input type="text" value={newCountry} onChange={(e) => setNewCountry(e.target.value)} placeholder="United States" className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none" />
+                </div>
+                <div>
+                  <label className="block text-sm text-[#A1A1AA] mb-1.5">Priority</label>
+                  <select value={newPriority} onChange={(e) => setNewPriority(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
+                    <option value="">Auto (AI)</option>
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="CRITICAL">Critical</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm text-[#A1A1AA] mb-1.5">Status</label>
+                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] px-3 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none">
+                  <option value="NEW">New</option>
+                  <option value="REVIEWED">Reviewed</option>
+                  <option value="ACTIONED">Actioned</option>
+                </select>
               </div>
               {addError && <p className="text-[#DC2626] text-sm">{addError}</p>}
             </div>

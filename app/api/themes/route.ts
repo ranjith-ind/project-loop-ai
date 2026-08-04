@@ -29,8 +29,12 @@ export async function GET(req: NextRequest) {
         feedbacks: {
           include: {
             feedback: {
-              // Add createdAt alongside sentiment for spike window slicing
-              select: { sentiment: true, createdAt: true },
+              select: { 
+                sentiment: true, 
+                sentimentScore: true, 
+                priority: true, 
+                createdAt: true 
+              },
             },
           },
         },
@@ -43,18 +47,37 @@ export async function GET(req: NextRequest) {
       let posCount = 0;
       let negCount = 0;
       let neuCount = 0;
+      let totalSentimentScore = 0;
+      let totalPriorityValue = 0;
+      let lastUpdatedDate = theme.createdAt;
+      let totalConfidence = 0;
 
       // Spike detection counters — sliced by rolling 14-day windows
       let currentWindowCount = 0;  // last 14 days
       let prevWindowCount = 0;     // 14–28 days ago
 
       theme.feedbacks.forEach(ft => {
-        const { sentiment, createdAt } = ft.feedback;
+        const { sentiment, sentimentScore, priority, createdAt } = ft.feedback;
 
-        // Sentiment tallies (all-time, for existing fields)
+        // Sentiment tallies
         if (sentiment === 'POS') posCount++;
         else if (sentiment === 'NEG') negCount++;
         else neuCount++;
+
+        // Sentiment score sum
+        totalSentimentScore += sentimentScore ?? 0.0;
+
+        // Priority conversion
+        const pVal = priority === 'CRITICAL' ? 4 : priority === 'HIGH' ? 3 : priority === 'MEDIUM' ? 2 : 1;
+        totalPriorityValue += pVal;
+
+        // Last updated track
+        if (createdAt > lastUpdatedDate) {
+          lastUpdatedDate = createdAt;
+        }
+
+        // Confidence sum from relation
+        totalConfidence += ft.confidence ?? 0.9;
 
         // Rolling-window counts (for spike detection)
         if (createdAt >= windowStart) {
@@ -64,12 +87,15 @@ export async function GET(req: NextRequest) {
         }
       });
 
+      const avgSentimentScore = total > 0 ? totalSentimentScore / total : 0;
+      const avgPriorityVal = total > 0 ? totalPriorityValue / total : 2;
+      const avgPriority = avgPriorityVal <= 1.5 ? 'LOW' : avgPriorityVal <= 2.5 ? 'MEDIUM' : avgPriorityVal <= 3.5 ? 'HIGH' : 'CRITICAL';
+      const confidence = total > 0 ? totalConfidence / total : 0.9;
+
       // ── Spike metrics ───────────────────────────────────────────────────────
       const growth = currentWindowCount - prevWindowCount;
 
       // growthPercent: percentage change relative to previous window.
-      // If previous window is zero and current is non-zero → 100 % growth.
-      // If both are zero → 0 %.
       const growthPercent =
         prevWindowCount > 0
           ? Math.round((growth / prevWindowCount) * 100)
@@ -81,8 +107,9 @@ export async function GET(req: NextRequest) {
         growthPercent >= SPIKE_THRESHOLD_PCT &&
         currentWindowCount >= SPIKE_MIN_VOLUME;
 
+      const trend = growthPercent > 10 ? 'GROWING' : growthPercent < -10 ? 'DECLINING' : 'STABLE';
+
       return {
-        // ── Existing fields (unchanged) ───────────────────────────────────────
         id: theme.id,
         name: theme.name,
         description: theme.description,
@@ -91,11 +118,15 @@ export async function GET(req: NextRequest) {
         pos: total ? Math.round((posCount / total) * 100) : 0,
         neg: total ? Math.round((negCount / total) * 100) : 0,
         neu: total ? Math.round((neuCount / total) * 100) : 0,
-        // ── New spike detection fields ────────────────────────────────────────
-        previousCount: prevWindowCount,   // items in the 14-28 day window
-        growth,                           // raw delta (currentWindow - prevWindow)
-        growthPercent,                    // % change vs previous window
-        isSpike,                          // true when ≥ 50 % growth & ≥ 2 items
+        avgSentimentScore: parseFloat(avgSentimentScore.toFixed(2)),
+        avgPriority,
+        lastUpdated: lastUpdatedDate.toISOString(),
+        trend,
+        confidence: parseFloat((confidence * 100).toFixed(0)), // Return as percentage, e.g. 90
+        previousCount: prevWindowCount,
+        growth,
+        growthPercent,
+        isSpike,
       };
     });
 
@@ -125,6 +156,17 @@ export async function POST(req: NextRequest) {
         workspaceId: session.workspaceId,
         name,
         description,
+      },
+    });
+
+    await db.auditLog.create({
+      data: {
+        action: 'THEME_CREATED',
+        entityType: 'Theme',
+        entityId: theme.id,
+        metadata: JSON.stringify({ name }),
+        userId: session.id,
+        workspaceId: session.workspaceId,
       },
     });
 

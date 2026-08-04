@@ -108,7 +108,7 @@ export async function POST(req: Request) {
   try {
     const parsed = parseBody(FeedbackCreateSchema, await req.json());
     if ('error' in parsed) return NextResponse.json(parsed, { status: 400 });
-    const { content, channel, customerLabel, sourceRef } = parsed.data;
+    const { content, channel, customerLabel, company, country, priority, status, sourceRef } = parsed.data;
 
     // 1. Get existing workspace themes for AI context
     const existingThemes = await db.theme.findMany({
@@ -120,16 +120,18 @@ export async function POST(req: Request) {
     const aiResult = await classifyFeedback(content, existingThemes.map(t => t.name));
 
     // 3. Create Feedback record
-    // tags must be serialized to JSON string for SQLite (schema: String @default("[]"))
     const feedback = await db.feedback.create({
       data: {
         content,
         channel,
+        company: company || null,
+        country: country || null,
+        priority: priority || aiResult.priority || 'MEDIUM',
         sourceRef: sourceRef || `REF-${Date.now()}`,
         customerLabel: customerLabel || 'Standard Customer',
         sentiment: aiResult.sentiment,
         sentimentScore: aiResult.sentimentScore,
-        status: 'NEW',
+        status: status || 'NEW',
         featureArea: aiResult.featureArea,
         rationale: aiResult.rationale,
         tags: serializeTags(Array.isArray(aiResult.themes) ? aiResult.themes : []),

@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/auth';
 import { db } from '@/lib/db';
 
+interface CacheEntry {
+  data: any;
+  expiry: number;
+}
+const dashboardCache = new Map<string, CacheEntry>();
+const CACHE_TTL_MS = 15_000; // 15 seconds TTL
+
 export async function GET(req: NextRequest) {
   try {
     const session = await getSession();
@@ -10,6 +17,13 @@ export async function GET(req: NextRequest) {
     }
 
     const workspaceId = session.workspaceId;
+
+    // Cache hit check
+    const cached = dashboardCache.get(workspaceId);
+    if (cached && cached.expiry > Date.now()) {
+      return NextResponse.json(cached.data);
+    }
+
     const now = new Date();
     const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const twoWeeksAgo = new Date(now.getTime() - 14 * 24 * 60 * 60 * 1000);
@@ -28,6 +42,8 @@ export async function GET(req: NextRequest) {
       lastMonthCount,
       sentimentAggregate,
       activeThemesCount,
+      reportsCount,
+      usersCount,
       recentVolumeRaw,
       latestFeedbackRaw,
       topComplaintsRaw,
@@ -44,6 +60,8 @@ export async function GET(req: NextRequest) {
       db.feedback.count({ where: { workspaceId, createdAt: { gte: twoMonthsAgo, lt: oneMonthAgo } } }),
       db.feedback.aggregate({ where: { workspaceId }, _avg: { sentimentScore: true } }),
       db.theme.count({ where: { workspaceId } }),
+      db.report.count({ where: { workspaceId } }),
+      db.user.count({ where: { workspaceId } }),
       // Volume: only last 14 days, minimal fields
       db.feedback.findMany({
         where: { workspaceId, createdAt: { gte: twoWeeksAgo } },
@@ -141,12 +159,14 @@ export async function GET(req: NextRequest) {
         pct: totalCh > 0 ? Math.round((r._count.channel / totalCh) * 100) : 0,
       }));
 
-    return NextResponse.json({
+    const responseData = {
       stats: {
         totalItems,
         pctNegative: parseFloat(pctNegative.toFixed(1)),
         pctPositive: parseFloat(pctPositive.toFixed(1)),
         activeThemes: activeThemesCount,
+        reportsCount,
+        usersCount,
         newThisWeek: thisWeekCount,
         pendingReview,
         avgSentimentScore: parseFloat((avgSentimentScore).toFixed(2)),
@@ -161,7 +181,14 @@ export async function GET(req: NextRequest) {
       latestFeedback,
       topComplaints,
       channelBreakdown,
+    };
+
+    dashboardCache.set(workspaceId, {
+      data: responseData,
+      expiry: Date.now() + CACHE_TTL_MS,
     });
+
+    return NextResponse.json(responseData);
   } catch (error) {
     console.error('[GET /api/dashboard/stats]', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

@@ -137,7 +137,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <div className="px-2 mb-4">
               <div 
                 onClick={() => setCommandPaletteOpen(true)}
-                className="flex items-center justify-between bg-[#111111] border border-[#2A2A2A] rounded-[8px] px-3 py-1.5 text-[#71717A] cursor-pointer hover:border-[#3B3B3B] transition-colors"
+                role="button"
+                tabIndex={0}
+                aria-label="Open command palette"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setCommandPaletteOpen(true);
+                  }
+                }}
+                className="flex items-center justify-between bg-[#111111] border border-[#2A2A2A] rounded-[8px] px-3 py-1.5 text-[#71717A] cursor-pointer hover:border-[#3B3B3B] hover:text-[#FAFAFA] transition-colors focus:outline-none focus:ring-1 focus:ring-white"
               >
                 <div className="flex items-center gap-2">
                   <Search className="w-3.5 h-3.5" />

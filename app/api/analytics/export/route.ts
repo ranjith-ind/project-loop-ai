@@ -27,12 +27,45 @@ export async function GET(req: NextRequest) {
       dateFilter = { gte: new Date(Date.now() - days * 86_400_000) };
     }
 
+    const search = req.nextUrl.searchParams.get('search') || '';
+    const channel = req.nextUrl.searchParams.get('channel') || '';
+    const sentiment = req.nextUrl.searchParams.get('sentiment') || '';
+    const priority = req.nextUrl.searchParams.get('priority') || '';
+    const country = req.nextUrl.searchParams.get('country') || '';
+    const company = req.nextUrl.searchParams.get('company') || '';
+    const featureArea = req.nextUrl.searchParams.get('featureArea') || '';
+
+    // Build dynamic SQL where conditions
+    const whereConditions: any = {
+      workspaceId,
+      ...(dateFilter ? { createdAt: dateFilter } : {}),
+    };
+
+    if (search) {
+      whereConditions.content = { contains: search, mode: 'insensitive' };
+    }
+    if (channel) {
+      whereConditions.channel = channel;
+    }
+    if (sentiment) {
+      whereConditions.sentiment = sentiment;
+    }
+    if (priority) {
+      whereConditions.priority = priority;
+    }
+    if (country) {
+      whereConditions.country = country;
+    }
+    if (company) {
+      whereConditions.company = company;
+    }
+    if (featureArea) {
+      whereConditions.featureArea = featureArea;
+    }
+
     // Load feedback with themes — only fields needed for CSV
     const feedbacks = await db.feedback.findMany({
-      where: {
-        workspaceId,
-        ...(dateFilter ? { createdAt: dateFilter } : {}),
-      },
+      where: whereConditions,
       select: {
         id: true,
         createdAt: true,
