@@ -202,6 +202,8 @@ function buildPasswordResetHtml({ name, resetUrl }: { name: string; resetUrl: st
 export async function sendPasswordResetEmail({ to, name, resetUrl }: SendPasswordResetEmailParams): Promise<boolean> {
   const from = process.env.EMAIL_FROM || `"Project LOOP" <no-reply@loop.ai>`;
   const transporter = createTransporter();
+  await transporter.verify();
+  console.log("✅ SMTP Connected Successfully");
 
   const html = buildPasswordResetHtml({ name, resetUrl });
 
