@@ -1,125 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSession, requireRole } from '@/lib/auth';
 import { db } from '@/lib/db';
-
-// ─── AI Theme Clustering ─────────────────────────────────────────────────────
-
-interface AIClusterResult {
-  clusters: Array<{
-    themeName: string;
-    description: string;
-    feedbackIds: string[];
-    confidence: number;
-  }>;
-}
-
-/**
- * Calls Gemini to group a set of feedback items into semantic themes.
- * Returns structured cluster assignments with confidence scores.
- *
- * Falls back to featureArea grouping when Gemini is unavailable.
- */
-async function clusterWithAI(
-  feedbacks: Array<{ id: string; content: string; featureArea: string | null; sentiment: string }>,
-  existingThemeNames: string[]
-): Promise<AIClusterResult> {
-  const apiKey = process.env.GEMINI_API_KEY;
-
-  // Build a compact representation to stay within Gemini context limits
-  const feedbackBlock = feedbacks
-    .map(f => `[ID:${f.id}] (${f.featureArea || 'General'}, ${f.sentiment}): "${f.content.slice(0, 150)}"`)
-    .join('\n');
-
-  const existingHint = existingThemeNames.length > 0
-    ? `Prefer reusing these existing theme names where appropriate: ${existingThemeNames.join(', ')}.`
-    : '';
-
-  if (apiKey) {
-    try {
-      const prompt = `You are an AI Theme Clustering engine for a customer feedback intelligence platform.
-
-Analyse the following customer feedback items and group them into meaningful product themes.
-
-RULES:
-1. Each theme must represent a coherent product or experience area.
-2. ${existingHint || 'Create clear, descriptive theme names.'}
-3. Every feedback item must be assigned to exactly one theme.
-4. Return 3 to 10 themes — not too granular, not too broad.
-5. Confidence is a float from 0.5 to 1.0 reflecting how clearly the feedback matches the theme.
-6. Only include feedback IDs from the list below — do NOT fabricate IDs.
-
-Feedback Items (${feedbacks.length} total):
-${feedbackBlock}
-
-Return ONLY valid JSON — no markdown, no commentary:
-{
-  "clusters": [
-    {
-      "themeName": "Theme Name",
-      "description": "One sentence description of what feedback this theme covers",
-      "feedbackIds": ["id1", "id2"],
-      "confidence": 0.92
-    }
-  ]
-}`;
-
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
-          }),
-        }
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        const jsonText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (jsonText) {
-          const parsed = JSON.parse(jsonText) as AIClusterResult;
-          // Validate: only allow feedback IDs that were actually provided
-          const validIds = new Set(feedbacks.map(f => f.id));
-          const sanitised: AIClusterResult = {
-            clusters: parsed.clusters
-              .filter(c => c.themeName && Array.isArray(c.feedbackIds))
-              .map(c => ({
-                themeName: String(c.themeName).slice(0, 80),
-                description: String(c.description || '').slice(0, 255),
-                feedbackIds: c.feedbackIds.filter(id => validIds.has(id)),
-                confidence: typeof c.confidence === 'number'
-                  ? Math.max(0.5, Math.min(1.0, c.confidence))
-                  : 0.80,
-              }))
-              .filter(c => c.feedbackIds.length > 0),
-          };
-          if (sanitised.clusters.length > 0) return sanitised;
-        }
-      }
-    } catch (e) {
-      console.warn('[clusterWithAI] Gemini call failed, falling back to featureArea grouping:', e);
-    }
-  }
-
-  // ── Deterministic fallback: group by featureArea ──────────────────────────
-  const groupMap = new Map<string, string[]>();
-  for (const f of feedbacks) {
-    const area = f.featureArea || 'General Feedback';
-    if (!groupMap.has(area)) groupMap.set(area, []);
-    groupMap.get(area)!.push(f.id);
-  }
-
-  return {
-    clusters: Array.from(groupMap.entries()).map(([area, ids]) => ({
-      themeName: area,
-      description: `Customer feedback related to ${area}`,
-      feedbackIds: ids,
-      confidence: 0.80,
-    })),
-  };
-}
+import { detectThemes } from '@/lib/ai';
 
 // ─── Route handler ───────────────────────────────────────────────────────────
 
@@ -148,8 +30,8 @@ export async function POST() {
     });
     const existingThemeMap = new Map(existingThemes.map(t => [t.name.toLowerCase(), t.id]));
 
-    // 3. AI clustering — Gemini groups feedback into themes with confidence scores
-    const { clusters } = await clusterWithAI(feedbacks, existingThemes.map(t => t.name));
+    // 3. AI Theme Detection & Clustering — Gemini groups feedback into themes with confidence scores
+    const { clusters } = await detectThemes(feedbacks, existingThemes.map(t => t.name));
 
     let themesCreated = 0;
     let themesUpdated = 0;

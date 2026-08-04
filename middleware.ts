@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 const PUBLIC_PATHS = [
+  '/',
   '/login',
   '/signup',
   '/forgot-password',
   '/reset-password',
+  '/demo',
+  '/docs',
+  '/blog',
+  '/about',
+  '/privacy',
+  '/terms',
+  '/changelog',
   '/api/auth/login',
   '/api/auth/register',
   '/api/auth/logout',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
   '/api/auth/accept-invite',
-  '/',
 ];
 
 function isPublicPath(pathname: string): boolean {

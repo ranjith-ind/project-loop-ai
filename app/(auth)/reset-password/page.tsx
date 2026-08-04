@@ -52,6 +52,11 @@ function ResetPasswordContent() {
       }
 
       setSuccess(true);
+
+      // Redirect to Login page after 2 seconds
+      setTimeout(() => {
+        router.push('/login');
+      }, 2000);
     } catch (err: any) {
       setError(err.message || 'An unexpected error occurred.');
     } finally {

@@ -39,12 +39,14 @@ export async function POST(req: NextRequest) {
       message: 'If an account with that email exists, a password reset link has been sent.',
     };
 
+    console.log(`[Forgot Password] Processing reset request for email: ${normalizedEmail}`);
+
     const user = await db.user.findUnique({
       where: { email: normalizedEmail },
     });
 
     if (!user) {
-      // Return 200 without exposing user non-existence
+      console.log(`[Forgot Password] Non-existent email requested reset: ${normalizedEmail} (returning generic response)`);
       return NextResponse.json(responsePayload, { status: 200 });
     }
 
@@ -65,29 +67,44 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Build reset URL using process.env.APP_URL
-    const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+    // Build reset URL using process.env.APP_URL, Vercel URL header, or request origin
+    const originHeader = req.headers.get('origin') || req.headers.get('host');
+    let appUrl = process.env.APP_URL || process.env.NEXTAUTH_URL || '';
+    
+    if (!appUrl || appUrl.includes('localhost')) {
+      if (process.env.VERCEL_URL) {
+        appUrl = `https://${process.env.VERCEL_URL}`;
+      } else if (originHeader && !originHeader.includes('localhost')) {
+        appUrl = originHeader.startsWith('http') ? originHeader : `https://${originHeader}`;
+      }
+    }
+    if (!appUrl) appUrl = 'http://localhost:3000';
+    appUrl = appUrl.replace(/\/$/, '');
+
     const resetUrl = `${appUrl}/reset-password?token=${rawToken}`;
 
-    // Send email asynchronously via Nodemailer
-    const sent = await sendPasswordResetEmail({
+    console.log(`[Forgot Password] Generated reset token for ${user.email}, expiry: ${tokenExpiry.toISOString()}`);
+
+    // Send email via Nodemailer Gmail SMTP
+    const emailSent = await sendPasswordResetEmail({
       to: user.email,
       name: user.name,
       resetUrl,
     });
 
-    console.log("Password reset email sent:", sent);
-
-    if (!sent) {
-      console.error("SMTP mail sending failed");
+    if (emailSent) {
+      console.log(`[Forgot Password] Email sent successfully to ${user.email}`);
+    } else {
+      console.warn(`[Forgot Password] Warning: SMTP delivery failed for ${user.email}`);
     }
+
     // Audit log entry for tracking reset requests
     await db.auditLog.create({
       data: {
         action: 'PASSWORD_RESET_REQUESTED',
         entityType: 'User',
         entityId: user.id,
-        metadata: JSON.stringify({ email: user.email, expiresAt: tokenExpiry.toISOString() }),
+        metadata: JSON.stringify({ email: user.email, expiresAt: tokenExpiry.toISOString(), emailSent }),
         userId: user.id,
         workspaceId: user.workspaceId,
       },
@@ -95,7 +112,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(responsePayload, { status: 200 });
   } catch (error: any) {
-    console.error('[POST /api/auth/forgot-password]', error);
+    console.error('[POST /api/auth/forgot-password] Unexpected error:', error);
     // Generic response even on internal failure to maintain security posture
     return NextResponse.json(
       { message: 'If an account with that email exists, a password reset link has been sent.' },

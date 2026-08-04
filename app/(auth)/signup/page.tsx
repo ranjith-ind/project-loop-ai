@@ -18,28 +18,53 @@ export default function SignupPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!agreed) {
-      setError('You must agree to the Terms of Service');
+    setError('');
+
+    if (!name.trim() || name.trim().length < 2) {
+      setError('Full name must be at least 2 characters.');
       return;
     }
-    setError('');
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!workspaceName.trim() || workspaceName.trim().length < 2) {
+      setError('Workspace name must be at least 2 characters.');
+      return;
+    }
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (!agreed) {
+      setError('You must agree to the Terms of Service to create an account.');
+      return;
+    }
+
     setLoading(true);
 
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, workspaceName }),
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          password,
+          workspaceName: workspaceName.trim(),
+        }),
       });
 
+      const data = await res.json();
+
       if (!res.ok) {
-        const data = await res.json();
         throw new Error(data.error || 'Failed to create account');
       }
 
-      router.push('/dashboard');
+      // Redirect to Login page after successful signup
+      router.push('/login');
     } catch (err: any) {
-      setError(err.message || 'An unexpected error occurred');
+      setError(err.message || 'An unexpected error occurred during signup');
     } finally {
       setLoading(false);
     }

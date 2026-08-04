@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { 
   Search, LayoutGrid, Inbox, BarChart2, Tag, 
-  Sparkles, FileText, Users, Settings, Plus 
+  Sparkles, FileText, Users, Settings, User, Plus 
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 
@@ -38,6 +38,7 @@ const items = [
   { label: 'Reports', href: '/reports', icon: FileText, shortcut: 'G R' },
   { label: 'Users', href: '/users', icon: Users },
   { label: 'Settings', href: '/settings', icon: Settings },
+  { label: 'Profile', href: '/profile', icon: User },
   { label: 'Add Feedback', action: 'add_feedback', icon: Plus },
   { label: 'Generate Report', href: '/reports', icon: FileText },
 ];

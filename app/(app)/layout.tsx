@@ -196,11 +196,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="p-4 border-t border-[#222222]">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-3 overflow-hidden">
-                <div className="w-8 h-8 rounded-full bg-[#1F1F1F] border border-[#2A2A2A] flex items-center justify-center text-xs font-medium text-[#A1A1AA] flex-shrink-0">
+                <Link href="/profile" title="View Profile" className="w-8 h-8 rounded-full bg-[#1F1F1F] border border-[#2A2A2A] flex items-center justify-center text-xs font-medium text-[#A1A1AA] flex-shrink-0 hover:border-[#3B3B3B] hover:text-[#FAFAFA] transition-colors">
                   {user.name.split(' ').map(n => n[0]).join('').substring(0, 2)}
-                </div>
+                </Link>
                 <div className="flex flex-col overflow-hidden gap-0.5">
-                  <span className="text-sm font-medium text-[#FAFAFA] truncate">{user.name}</span>
+                  <Link href="/profile" title="View Profile" className="text-sm font-medium text-[#FAFAFA] truncate hover:underline">
+                    {user.name}
+                  </Link>
                   {/* Demo Role Switcher — changes role instantly without logging out */}
                   <select
                     value={user.role}

@@ -21,11 +21,17 @@ function createTransporter() {
   const user = process.env.SMTP_USER;
   const pass = process.env.SMTP_PASS;
 
+  const isSecure = port === 465;
+
   return nodemailer.createTransport({
     host,
     port,
-    secure: port === 465, // true for 465, false for other ports (587 uses STARTTLS)
+    secure: isSecure,
+    requireTLS: !isSecure,
     auth: user && pass ? { user, pass } : undefined,
+    tls: {
+      rejectUnauthorized: false,
+    },
   });
 }
 
@@ -202,8 +208,8 @@ function buildPasswordResetHtml({ name, resetUrl }: { name: string; resetUrl: st
 export async function sendPasswordResetEmail({ to, name, resetUrl }: SendPasswordResetEmailParams): Promise<boolean> {
   const from = process.env.EMAIL_FROM || `"Project LOOP" <no-reply@loop.ai>`;
   const transporter = createTransporter();
-  await transporter.verify();
-  console.log("✅ SMTP Connected Successfully");
+
+  console.log(`[SMTP Log] Attempting to send password reset email to: ${to} via ${process.env.SMTP_HOST || 'smtp.gmail.com'}:${process.env.SMTP_PORT || '587'}`);
 
   const html = buildPasswordResetHtml({ name, resetUrl });
 
@@ -216,11 +222,10 @@ export async function sendPasswordResetEmail({ to, name, resetUrl }: SendPasswor
       text: `Hello ${name || 'there'},\n\nWe received a request to reset your password. Please visit the following link to choose a new password:\n\n${resetUrl}\n\nNote: This link is valid for 1 hour.\n\nIf you did not request a password reset, please ignore this email.`,
     });
 
-    console.log('[Email Sent] Password reset message dispatched:', info.messageId);
+    console.log(`[SMTP Log] Password reset email successfully dispatched to ${to}. Message ID: ${info.messageId}`);
     return true;
-  } catch (error) {
-    console.error('[Email Error] Failed to send password reset email:', error);
-    // Return false so caller can handle gracefully without breaking
+  } catch (error: any) {
+    console.error(`[SMTP Error] Failed to dispatch password reset email to ${to}:`, error?.message || error);
     return false;
   }
 }
