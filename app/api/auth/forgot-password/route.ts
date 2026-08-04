@@ -70,12 +70,17 @@ export async function POST(req: NextRequest) {
     const resetUrl = `${appUrl}/reset-password?token=${rawToken}`;
 
     // Send email asynchronously via Nodemailer
-    await sendPasswordResetEmail({
+    const sent = await sendPasswordResetEmail({
       to: user.email,
       name: user.name,
       resetUrl,
     });
 
+    console.log("Password reset email sent:", sent);
+
+    if (!sent) {
+      console.error("SMTP mail sending failed");
+    }
     // Audit log entry for tracking reset requests
     await db.auditLog.create({
       data: {
