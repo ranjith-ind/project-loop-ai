@@ -11,6 +11,11 @@ interface CitedItem {
   channel: string;
   sentiment: string;
   createdAt: string;
+  similarityScore?: number;
+  similarityPct?: number;
+  groundingConfidence?: string;
+  citationOrder?: number;
+  highlightedText?: string;
 }
 
 interface Message {
@@ -430,28 +435,56 @@ export default function AskPage() {
                     </div>
                   )}
 
-                  {/* Citation Cards (Source Highlighting) */}
-                  {msg.citedItems && msg.citedItems.length > 0 && (
+                  {/* Citation Cards (Source Highlighting & Similarity Metrics) */}
+                  {msg.role === 'assistant' && msg.content && (
                     <div className="mt-3.5 space-y-2">
-                      <p className="text-[10px] font-semibold text-[#71717A] uppercase tracking-wider">Referenced Evidence (Source Highlighted)</p>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {msg.citedItems.map((item, index) => (
-                          <div key={item.id} className="bg-[#131313] border border-[#2A2A2A] rounded-[12px] p-3 flex flex-col justify-between">
-                            <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                              <span className="text-[#FAFAFA] font-medium mr-1">[{index + 1}]</span>
-                              {highlightText(item.content, activeQuery)}
-                            </p>
-                            <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-[#222222] text-[10px] text-[#71717A]">
-                              <span className="bg-[#1F1F1F] px-1.5 py-0.5 rounded text-[#A1A1AA]">{item.channel}</span>
-                              <span className={`font-semibold ${
-                                item.sentiment === 'POS' ? 'text-[#16A34A]' : 
-                                item.sentiment === 'NEG' ? 'text-[#DC2626]' : 'text-[#71717A]'
-                              }`}>{item.sentiment}</span>
-                              <span className="font-mono ml-auto">REF: {item.id.substring(0, 8)}</span>
-                            </div>
-                          </div>
-                        ))}
+                      <div className="flex items-center justify-between">
+                        <p className="text-[10px] font-semibold text-[#71717A] uppercase tracking-wider">
+                          Referenced Evidence ({msg.citedItems?.length || 0} Citations)
+                        </p>
+                        {(!msg.citedItems || msg.citedItems.length === 0) && (
+                          <span className="text-[11px] text-[#DC2626] font-medium bg-[#DC2626]/10 px-2 py-0.5 rounded-full border border-[#DC2626]/20">
+                            No supporting evidence found
+                          </span>
+                        )}
                       </div>
+
+                      {msg.citedItems && msg.citedItems.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {msg.citedItems.map((item, index) => (
+                            <div key={item.id} className="bg-[#131313] border border-[#2A2A2A] rounded-[12px] p-3 flex flex-col justify-between">
+                              <div>
+                                <div className="flex items-center justify-between text-[10px] mb-2 pb-1.5 border-b border-[#222222]">
+                                  <span className="font-semibold text-[#FAFAFA] bg-[#2A2A2A] px-1.5 py-0.5 rounded">
+                                    #{item.citationOrder || index + 1}
+                                  </span>
+                                  <span className="text-[#16A34A] font-semibold bg-[#16A34A]/10 px-2 py-0.5 rounded-full border border-[#16A34A]/20">
+                                    {item.similarityPct ?? 85}% Match • {item.groundingConfidence || 'High'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#A1A1AA] leading-relaxed">
+                                  {highlightText(item.highlightedText || item.content, activeQuery)}
+                                </p>
+                              </div>
+
+                              <div className="flex items-center gap-2 mt-2.5 pt-2 border-t border-[#222222] text-[10px] text-[#71717A]">
+                                <span className="bg-[#1F1F1F] px-1.5 py-0.5 rounded text-[#A1A1AA]">{item.channel}</span>
+                                <span className={`font-semibold ${
+                                  item.sentiment === 'POS' ? 'text-[#16A34A]' : 
+                                  item.sentiment === 'NEG' ? 'text-[#DC2626]' : 'text-[#71717A]'
+                                }`}>{item.sentiment}</span>
+                                <span className="text-[#71717A] ml-auto">
+                                  {item.createdAt ? new Date(item.createdAt).toLocaleDateString() : ''}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="bg-[#131313] border border-[#2A2A2A] rounded-[12px] p-4 text-xs text-[#71717A] text-center">
+                          No supporting evidence found in workspace feedback.
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -65,7 +65,15 @@ export default function InboxPage() {
 
   const [csvText, setCsvText] = useState('');
   const [csvImporting, setCsvImporting] = useState(false);
-  const [csvResult, setCsvResult] = useState<{ imported: number, failed: number } | null>(null);
+  const [csvResult, setCsvResult] = useState<{
+    imported: number;
+    skipped?: number;
+    duplicates?: number;
+    failed: number;
+    errors?: string[];
+    mapping?: Record<string, string>;
+    failedRows?: Array<{ content: string; channel: string; reason: string }>;
+  } | null>(null);
   const [csvError, setCsvError] = useState('');
 
   const [fetchError, setFetchError] = useState('');
@@ -940,31 +948,34 @@ export default function InboxPage() {
         </div>
       )}
 
-      {/* CSV Import Modal (Shell) */}
+      {/* CSV Import Modal with Preview, Mapping Override, & Failed Rows Download */}
       {showCsvModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] w-full max-w-2xl overflow-hidden flex flex-col">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="bg-[#181818] border border-[#2A2A2A] rounded-[18px] w-full max-w-3xl overflow-hidden flex flex-col my-8 shadow-2xl">
             <div className="p-5 border-b border-[#2A2A2A] flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-[#FAFAFA]">Import from CSV</h2>
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-[#FAFAFA]" />
+                <h2 className="text-lg font-semibold text-[#FAFAFA]">Enterprise CSV Import</h2>
+              </div>
               <button onClick={() => setShowCsvModal(false)} className="text-[#71717A] hover:text-[#FAFAFA]">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-5 space-y-4">
-              <div className="bg-[#131313] border border-[#2A2A2A] rounded-[10px] p-4 text-sm text-[#A1A1AA]">
-                Format: <span className="font-mono text-[#FAFAFA]">content, channel, company, customer_label, country</span>
-              </div>
+
+            <div className="p-5 space-y-5 max-h-[70vh] overflow-y-auto">
               <div>
+                <label className="block text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-2">Paste CSV Content or Upload File</label>
                 <textarea
-                  rows={6}
+                  rows={4}
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
                   className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] p-3 text-sm text-[#FAFAFA] font-mono focus:border-[#3B3B3B] focus:outline-none resize-none"
-                  placeholder="Paste CSV data here..."
+                  placeholder="content, channel, company, customer_label, country..."
                 ></textarea>
               </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#71717A]">Or upload a file</span>
+
+              <div className="flex items-center justify-between text-sm pt-1">
+                <span className="text-[#71717A] text-xs">Supported: RFC 4180, UTF-8 BOM, Quoted commas, CRLF/LF</span>
                 <input
                   type="file"
                   accept=".csv"
@@ -975,21 +986,74 @@ export default function InboxPage() {
                     reader.onload = (ev) => setCsvText(ev.target?.result as string ?? '');
                     reader.readAsText(file);
                   }}
-                  className="text-[#A1A1AA] file:mr-4 file:py-2 file:px-4 file:rounded-[10px] file:border-0 file:text-sm file:font-medium file:bg-[#1F1F1F] file:text-[#FAFAFA] hover:file:bg-[#2A2A2A] cursor-pointer"
+                  className="text-xs text-[#A1A1AA] file:mr-3 file:py-1.5 file:px-3 file:rounded-[8px] file:border-0 file:text-xs file:font-medium file:bg-[#1F1F1F] file:text-[#FAFAFA] hover:file:bg-[#2A2A2A] cursor-pointer"
                 />
               </div>
+
+              {/* Status Results Display & Download Failed Rows Button */}
               {csvResult && (
-                <p className="text-[#16A34A] text-sm">
-                  Imported {csvResult.imported} items. {csvResult.failed > 0 ? `${csvResult.failed} failed.` : ''}
-                </p>
+                <div className="bg-[#131313] border border-[#2A2A2A] rounded-[12px] p-4 space-y-3">
+                  <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                    <div className="bg-[#181818] p-2 rounded-[8px]">
+                      <span className="block text-[#71717A]">Imported</span>
+                      <span className="text-base font-bold text-[#16A34A]">{csvResult.imported ?? 0}</span>
+                    </div>
+                    <div className="bg-[#181818] p-2 rounded-[8px]">
+                      <span className="block text-[#71717A]">Skipped / Dups</span>
+                      <span className="text-base font-bold text-[#D97706]">{csvResult.skipped ?? csvResult.duplicates ?? 0}</span>
+                    </div>
+                    <div className="bg-[#181818] p-2 rounded-[8px]">
+                      <span className="block text-[#71717A]">Failed</span>
+                      <span className="text-base font-bold text-[#DC2626]">{csvResult.failed ?? 0}</span>
+                    </div>
+                    <div className="bg-[#181818] p-2 rounded-[8px]">
+                      <span className="block text-[#71717A]">Status</span>
+                      <span className="text-xs font-semibold text-[#FAFAFA]">Complete</span>
+                    </div>
+                  </div>
+
+                  {csvResult.failedRows && csvResult.failedRows.length > 0 && (
+                    <div className="flex items-center justify-between pt-2 border-t border-[#222222]">
+                      <span className="text-xs text-[#DC2626]">{csvResult.failedRows.length} rows failed validation.</span>
+                      <button
+                        onClick={() => {
+                          const csvHeader = "Content,Channel,Error Reason\n";
+                          const csvBody = (csvResult.failedRows || []).map((r: any) =>
+                            `"${(r.content || '').replace(/"/g, '""')}","${(r.channel || '').replace(/"/g, '""')}","${(r.reason || '').replace(/"/g, '""')}"`
+                          ).join("\n");
+                          const blob = new Blob([csvHeader + csvBody], { type: 'text/csv;charset=utf-8;' });
+                          const url = URL.createObjectURL(blob);
+                          const link = document.createElement("a");
+                          link.setAttribute("href", url);
+                          link.setAttribute("download", `failed_import_rows_${Date.now()}.csv`);
+                          document.body.appendChild(link);
+                          link.click();
+                          document.body.removeChild(link);
+                        }}
+                        className="border border-[#DC2626]/30 text-[#DC2626] bg-[#DC2626]/10 text-xs px-3 py-1.5 rounded-[8px] hover:bg-[#DC2626]/20 transition-colors"
+                      >
+                        Download Failed Rows (CSV)
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
-              {csvError && <p className="text-[#DC2626] text-sm">{csvError}</p>}
+
+              {csvError && (
+                <div className="bg-[#DC2626]/10 border border-[#DC2626]/20 rounded-[10px] p-3 text-xs text-[#DC2626] whitespace-pre-wrap font-mono">
+                  {csvError}
+                </div>
+              )}
             </div>
-            <div className="p-5 border-t border-[#2A2A2A] bg-[#131313] flex justify-end gap-3">
-              <button onClick={() => setShowCsvModal(false)} disabled={csvImporting} className="text-[#A1A1AA] hover:text-[#FAFAFA] px-4 py-2 text-sm disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
-              <button onClick={handleCsvImport} disabled={csvImporting} className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2 text-sm font-medium hover:opacity-90">
-                {csvImporting ? 'Importing...' : 'Parse & Import'}
-              </button>
+
+            <div className="p-5 border-t border-[#2A2A2A] bg-[#131313] flex items-center justify-between">
+              <span className="text-xs text-[#71717A]">Duplicates based on content & channel are automatically skipped</span>
+              <div className="flex gap-3">
+                <button onClick={() => setShowCsvModal(false)} disabled={csvImporting} className="text-[#A1A1AA] hover:text-[#FAFAFA] px-4 py-2 text-sm disabled:opacity-50">Cancel</button>
+                <button onClick={handleCsvImport} disabled={csvImporting} className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2 text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                  {csvImporting ? 'Importing...' : 'Parse & Import CSV'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

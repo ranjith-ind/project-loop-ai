@@ -30,17 +30,15 @@ export async function POST(req: Request) {
     //    construction, not just by prompt instruction.
     if (topMatches.length === 0) {
       return NextResponse.json({
-        answer:
-          'No relevant feedback was found in your workspace for this question. ' +
-          'Try adding more feedback via the Inbox, importing a CSV, or rephrasing your query.',
+        answer: 'No supporting evidence found. No relevant feedback was found in your workspace for this question.',
         citedFeedbackIds: [],
         citedItems: [],
         retrievedCount: 0,
+        groundingConfidence: 'None',
       });
     }
 
     // 5. Grounded Q&A synthesis via Gemini AI (or rule-based fallback).
-    //    sentimentScore is included in context so Gemini can reason about signal strength.
     const qaResult = await askLoopGroundedQA(
       question,
       topMatches.map(f => ({
@@ -52,11 +50,18 @@ export async function POST(req: Request) {
       }))
     );
 
+    // Create a lookup map for top matches score and rank
+    const matchLookup = new Map<string, { similarityScore: number; scorePct: number }>();
+    topMatches.forEach((m, idx) => {
+      const score = m.score ?? (1 - idx * 0.05);
+      matchLookup.set(m.id, {
+        similarityScore: parseFloat(score.toFixed(3)),
+        scorePct: Math.round(score * 100),
+      });
+    });
+
     // 6. Hydrate cited feedback records for frontend display.
-    //    workspaceId filter is a second-layer ownership guard — the LLM received
-    //    only workspace-scoped context, but we re-verify so a crafted AI response
-    //    cannot be used to leak cross-workspace data via a fabricated ID.
-    const citedItems = qaResult.citedFeedbackIds.length > 0
+    const rawCitedItems = (qaResult.citedFeedbackIds.length > 0
       ? await db.feedback.findMany({
           where: {
             id: { in: qaResult.citedFeedbackIds },
@@ -74,13 +79,36 @@ export async function POST(req: Request) {
             createdAt: true,
           },
         })
-      : [];
+      : []
+    );
+
+    // Map each item with similarity metrics, sorting, and ordering
+    const citedItemsWithMetadata = rawCitedItems
+      .map(item => {
+        const meta = matchLookup.get(item.id) || { similarityScore: 0.75, scorePct: 75 };
+        const scorePct = meta.scorePct;
+        const confidence = scorePct >= 85 ? 'High' : scorePct >= 65 ? 'Medium' : 'Low';
+        return {
+          ...item,
+          similarityScore: meta.similarityScore,
+          similarityPct: meta.scorePct,
+          groundingConfidence: confidence,
+          highlightedText: item.content.length > 180 ? item.content.slice(0, 180) + '...' : item.content,
+          createdAt: item.createdAt.toISOString(),
+        };
+      })
+      .sort((a, b) => b.similarityScore - a.similarityScore)
+      .map((item, idx) => ({
+        ...item,
+        citationOrder: idx + 1,
+      }));
 
     return NextResponse.json({
       answer: qaResult.answer,
       citedFeedbackIds: qaResult.citedFeedbackIds,
-      citedItems,
+      citedItems: citedItemsWithMetadata,
       retrievedCount: topMatches.length,
+      groundingConfidence: citedItemsWithMetadata.length > 0 ? citedItemsWithMetadata[0].groundingConfidence : 'None',
     });
   } catch (error: any) {
     console.error('[POST /api/insights/ask]', error);

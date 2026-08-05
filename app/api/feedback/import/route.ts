@@ -131,39 +131,74 @@ export async function POST(req: Request) {
     detectedMappingDisplay[k] = schemaLabelMap[v];
   }
 
-  const results = { imported: 0, failed: 0, errors: [] as string[], mapping: detectedMappingDisplay };
+  const results = {
+    imported: 0,
+    skipped: 0,
+    duplicates: 0,
+    failed: 0,
+    errors: [] as string[],
+    mapping: detectedMappingDisplay,
+    failedRows: [] as Array<{ content: string; channel: string; reason: string }>,
+  };
 
-  for (const item of items) {
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx];
     try {
       const record = item as Record<string, any>;
 
-      // Resolve attributes using header mapping
+      // Resolve attributes using header mapping or direct keys
       const mapped: Record<string, any> = {};
       for (const [rawKey, schemaKey] of Object.entries(rawMapping)) {
         mapped[schemaKey] = record[rawKey];
       }
+      // Direct key fallbacks if mapping didn't find them
+      if (!mapped.content && record.content) mapped.content = record.content;
+      if (!mapped.channel && record.channel) mapped.channel = record.channel;
 
       // 1. Content: required
       const content = mapped.content;
       if (!content || !String(content).trim()) {
         results.failed++;
-        results.errors.push("No feedback content column was detected.");
+        results.errors.push(`Row ${idx + 1}: Missing feedback content`);
+        results.failedRows.push({
+          content: String(content || ''),
+          channel: String(mapped.channel || 'Unknown'),
+          reason: 'Missing feedback content',
+        });
         continue;
       }
+
+      const cleanContent = String(content).trim();
 
       // 2. Channel: required (default to "Unknown" if missing)
       const channel = (mapped.channel !== undefined && mapped.channel !== null && String(mapped.channel).trim()) ? String(mapped.channel).trim() : 'Unknown';
 
-      // 3. Company: default to ""
+      // 3. Duplicate Detection based on (content, channel, workspaceId)
+      const existingDuplicate = await db.feedback.findFirst({
+        where: {
+          content: cleanContent,
+          channel: channel,
+          workspaceId: session!.workspaceId,
+        },
+        select: { id: true },
+      });
+
+      if (existingDuplicate) {
+        results.duplicates++;
+        results.skipped++;
+        continue;
+      }
+
+      // 4. Company: default to ""
       const company = (mapped.company !== undefined && mapped.company !== null) ? String(mapped.company).trim() : '';
 
-      // 4. Customer label: default to ""
+      // 5. Customer label: default to ""
       const customerLabel = (mapped.customer_label !== undefined && mapped.customer_label !== null) ? String(mapped.customer_label).trim() : '';
 
-      // 5. Country: default to null
+      // 6. Country: default to null
       const country = (mapped.country !== undefined && mapped.country !== null && String(mapped.country).trim()) ? String(mapped.country).trim() : null;
 
-      // 6. Optional parameters pass-through
+      // 7. Optional parameters pass-through
       const sourceRef = record.source_ref || record.sourceRef || null;
       const priority = mapped.sentiment !== undefined ? 'MEDIUM' : (record.priority || 'MEDIUM');
       const status = mapped.status !== undefined && mapped.status !== null ? String(mapped.status).trim() : (record.status || 'NEW');
@@ -182,10 +217,10 @@ export async function POST(req: Request) {
         }
       }
 
-      const aiResult = await classifyFeedback(String(content), existingThemes.map((t: any) => t.name));
+      const aiResult = await classifyFeedback(cleanContent, existingThemes.map((t: any) => t.name));
       const feedback = await db.feedback.create({
         data: {
-          content: String(content).trim(),
+          content: cleanContent,
           channel,
           customerLabel,
           company: company || null,
@@ -197,7 +232,6 @@ export async function POST(req: Request) {
           status: String(status).trim(),
           featureArea: aiResult.featureArea,
           rationale: aiResult.rationale,
-          // Serialize AI themes combined with optional imported tags into tags JSON string
           tags: serializeTags([...tagsArr, ...(Array.isArray(aiResult.themes) ? aiResult.themes : [])]),
           workspaceId: session!.workspaceId,
         },
@@ -213,7 +247,7 @@ export async function POST(req: Request) {
       }
 
       // Generate and store vector embedding so item is searchable via Ask LOOP
-      const vector = generateSimpleEmbedding(String(content));
+      const vector = generateSimpleEmbedding(cleanContent);
       await db.embedding.upsert({
         where: { feedbackId: feedback.id },
         create: { feedbackId: feedback.id, vectorJson: JSON.stringify(vector) },
@@ -222,7 +256,12 @@ export async function POST(req: Request) {
       results.imported++;
     } catch (e: any) {
       results.failed++;
-      results.errors.push(e.message);
+      results.errors.push(`Row ${idx + 1}: ${e.message}`);
+      results.failedRows.push({
+        content: String(item.content || ''),
+        channel: String(item.channel || 'Unknown'),
+        reason: e.message || 'Import error',
+      });
     }
   }
 
@@ -230,7 +269,7 @@ export async function POST(req: Request) {
     data: {
       action: 'FEEDBACK_IMPORTED',
       entityType: 'Feedback',
-      metadata: JSON.stringify({ imported: results.imported, failed: results.failed }),
+      metadata: JSON.stringify({ imported: results.imported, skipped: results.skipped, duplicates: results.duplicates, failed: results.failed }),
       userId: session!.id,
       workspaceId: session!.workspaceId,
     },

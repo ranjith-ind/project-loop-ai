@@ -231,12 +231,15 @@ export default function ThemesPage() {
         ))}
       </div>
 
-      {/* Header */}
-      <div className="flex items-start justify-between mb-8">
+      {/* Top Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-semibold text-[#FAFAFA] tracking-tight">Themes</h1>
-          <p className="text-sm text-[#71717A] mt-1">
-            AI-clustered feedback categories · {themes.length} theme{themes.length !== 1 ? 's' : ''}
+          <div className="flex items-center gap-2">
+            <Tag className="w-5 h-5 text-[#FAFAFA]" />
+            <h1 className="text-xl font-semibold text-[#FAFAFA]">Theme Clustering & Trend Analysis</h1>
+          </div>
+          <p className="text-sm text-[#A1A1AA] mt-1">
+            Period-over-period trend velocity and AI-discovered themes
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -259,6 +262,65 @@ export default function ThemesPage() {
           </button>
         </div>
       </div>
+
+      {/* Top 10 Trending Themes Section */}
+      {!loading && themes.length > 0 && (
+        <div className="mb-8 bg-[#131313] border border-[#2A2A2A] rounded-[18px] p-5">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[#16A34A]" />
+              <h2 className="text-sm font-semibold text-[#FAFAFA]">Top Trending Themes (Current vs Previous 14 Days)</h2>
+            </div>
+            <span className="text-xs text-[#71717A]">Ranked by Growth Rate</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+            {[...themes]
+              .sort((a, b) => (b.growthPercent ?? 0) - (a.growthPercent ?? 0))
+              .slice(0, 10)
+              .map((t, idx) => {
+                const growth = t.growthPercent ?? 0;
+                const isUp = growth > 5;
+                const isDown = growth < -5;
+                return (
+                  <a
+                    key={t.id}
+                    href={`/inbox?theme=${encodeURIComponent(t.name)}`}
+                    className="bg-[#181818] border border-[#2A2A2A] hover:border-[#3B3B3B] rounded-[12px] p-3 flex flex-col justify-between transition-colors group"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between text-[10px] text-[#71717A] mb-1">
+                        <span className="font-mono">#{idx + 1}</span>
+                        <span className={`inline-flex items-center gap-1 font-medium px-1.5 py-0.5 rounded ${
+                          isUp ? 'text-[#16A34A] bg-[#16A34A]/10 border border-[#16A34A]/20' :
+                          isDown ? 'text-[#DC2626] bg-[#DC2626]/10 border border-[#DC2626]/20' :
+                          'text-[#A1A1AA] bg-[#2A2A2A]'
+                        }`}>
+                          {isUp ? <TrendingUp className="w-3 h-3" /> : isDown ? <TrendingDown className="w-3 h-3" /> : <Activity className="w-3 h-3" />}
+                          {isUp ? 'Trending Up' : isDown ? 'Trending Down' : 'Stable'}
+                        </span>
+                      </div>
+                      <h4 className="text-xs font-semibold text-[#FAFAFA] truncate group-hover:text-white mb-2">{t.name}</h4>
+                    </div>
+
+                    <div className="flex items-end justify-between text-xs pt-2 border-t border-[#222222]">
+                      <div>
+                        <span className="block text-[9px] text-[#71717A] uppercase">Current / Prev</span>
+                        <span className="font-semibold text-[#FAFAFA]">{t.count} / {t.previousCount ?? 0}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="block text-[9px] text-[#71717A] uppercase">Growth</span>
+                        <span className={`font-semibold ${isUp ? 'text-[#16A34A]' : isDown ? 'text-[#DC2626]' : 'text-[#71717A]'}`}>
+                          {growth > 0 ? `+${growth}%` : `${growth}%`}
+                        </span>
+                      </div>
+                    </div>
+                  </a>
+                );
+              })}
+          </div>
+        </div>
+      )}
 
       {/* Search & Filters */}
       <div className="bg-[#131313] border border-[#2A2A2A] rounded-[14px] p-4 flex flex-wrap gap-4 items-center mb-6">
