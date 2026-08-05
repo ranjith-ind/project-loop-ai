@@ -3,6 +3,23 @@
 
 import { db } from '@/lib/db';
 
+/**
+ * Detects generic company support/agent replies (e.g. "please DM us", "contact our team")
+ * to prevent them from diluting customer-authored feedback insights.
+ */
+export function isGenericSupportReply(content: string): boolean {
+  if (!content) return false;
+  const lower = content.toLowerCase();
+  const supportPhrases = [
+    'please dm', 'send us a dm', 'private message', "we'd like to help",
+    'please email', 'reach out to support', 'contact our support',
+    'apologize for the inconvenience', 'hi there, please', 'hello! please',
+    'dm us your', 'dm your account', 'message us with', 'we are sorry to hear',
+    'please reach out', 'our team is looking into this'
+  ];
+  return supportPhrases.some(phrase => lower.includes(phrase));
+}
+
 // ─── Embedding generation ────────────────────────────────────────────────────
 
 /**
@@ -160,6 +177,11 @@ export async function semanticSearch(
   const scored: { score: number; feedback: SemanticSearchResult }[] = [];
 
   for (const row of rows) {
+    // Filter out generic company support responses so customer-authored feedback is strictly prioritized
+    if (isGenericSupportReply(row.feedback.content)) {
+      continue;
+    }
+
     let storedVector: number[];
     try {
       storedVector = JSON.parse(row.vectorJson);

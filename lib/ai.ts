@@ -445,6 +445,8 @@ Data context:
 /**
  * 5. Grounded Ask LOOP Q&A Engine (AI5)
  */
+import { isGenericSupportReply } from './search';
+
 export async function askLoopGroundedQA(
   question: string,
   contextItems: { id: string; content: string; channel: string; sentiment: string; sentimentScore: number }[]
@@ -456,43 +458,53 @@ export async function askLoopGroundedQA(
     };
   }
 
-  const validIds = new Set(contextItems.map((i) => i.id));
-  const contextBlock = contextItems
+  // Filter out generic company support replies to focus 100% on customer-authored feedback
+  const customerOnlyItems = contextItems.filter(i => !isGenericSupportReply(i.content));
+  const itemsToUse = customerOnlyItems.length > 0 ? customerOnlyItems : contextItems;
+
+  const validIds = new Set(itemsToUse.map((i) => i.id));
+  const contextBlock = itemsToUse
     .map((item) => `[ID:${item.id}] Channel:${item.channel} | Sentiment:${item.sentiment}(${item.sentimentScore.toFixed(2)})\n"${item.content}"`)
     .join('\n\n');
 
   const prompt = `You are Ask LOOP, an AI-powered customer feedback intelligence engine.
-Your ONLY source of truth is the feedback items provided below. You must NEVER invent, assume, or extrapolate facts not explicitly stated in the feedback.
+Your ONLY source of truth is the customer-authored feedback items provided below.
+You must NEVER invent, assume, or extrapolate facts not explicitly stated in the feedback.
+Do NOT mention unmentioned issues (like API limits) UNLESS directly cited in the retrieved feedback.
 
-STRUCTURE YOUR ANSWER CLEARLY USING THESE SECTIONS:
+STRUCTURE YOUR ANSWER CLEARLY USING EXACTLY THESE SECTIONS:
 ### Executive Summary
-Brief high-level overview directly answering the question.
+Brief high-level overview directly answering the question based on customer feedback.
 
-### Top Issues & Frequency
-Key customer complaints or topics identified across the retrieved feedback with frequency mentions.
+### Top Customer Complaints
+Group duplicate or similar customer complaints into high-level issue categories with exact frequency mention counts calculated from retrieved feedback (e.g. "Login & Authentication Issues (4 mentions) [ID:xxx] [ID:yyy]").
 
-### Supporting Evidence & Citations
-Direct customer quotes and observations with inline citations like [ID:abc123].
+### Top Positive Feedback
+Group positive customer observations with frequency counts and inline citations like [ID:abc123].
 
-### Actionable Recommendations
-1-3 concrete product/service steps suggested by the customer feedback.
+### Feature Requests
+Customer-requested capabilities or product improvements with inline citations.
+
+### Recommendations
+1-3 concrete product/service steps suggested STRICTLY by the retrieved evidence. Do NOT invent issues.
 
 RULES — follow without exception:
-1. Base every sentence of your answer on a specific, provided feedback item.
+1. Base every sentence of your answer on a specific, provided customer feedback item.
 2. Cite the exact feedback ID (e.g. [ID:abc123]) every time you reference a piece of feedback.
-3. If the provided feedback items do NOT contain enough information to answer the question, set canAnswer to false and explain what is missing.
-4. Do NOT answer from general knowledge. Do NOT speculate.
-5. Do NOT fabricate Feedback IDs — only cite IDs from the list below.
+3. Ignore company support responses or agent tweets (e.g. "please DM us"). Focus 100% on customer voices.
+4. Calculate issue frequency counts directly from the retrieved items.
+5. If the provided feedback items do NOT contain enough information to answer the question, set canAnswer to false and explain what is missing.
+6. Do NOT fabricate Feedback IDs — only cite IDs from the list below.
 
 User Question: "${question}"
 
-Retrieved Feedback Items (${contextItems.length} total, already ranked by relevance):
+Retrieved Customer Feedback (${itemsToUse.length} total):
 ${contextBlock}
 
 Return ONLY valid JSON:
 {
   "canAnswer": true | false,
-  "answer": "Your detailed, well-structured answer formatted with markdown headers and inline citations like [ID:abc123]. If canAnswer is false, explain what information is missing.",
+  "answer": "Your detailed answer formatted with the exact markdown headers requested and inline citations like [ID:abc123].",
   "citedFeedbackIds": ["id1", "id2"]
 }`;
 
@@ -515,41 +527,67 @@ Return ONLY valid JSON:
 
   if (aiResult) return aiResult;
 
-  // Group retrieved feedback into Top Complaints, Top Positive Feedback, and Feature Requests & Suggestions
-  const complaints = contextItems.filter(i => i.sentiment === 'NEG');
-  const positives = contextItems.filter(i => i.sentiment === 'POS');
-  const featureReqs = contextItems.filter(i => i.sentiment === 'NEU' || (i.content && (i.content.toLowerCase().includes('feature') || i.content.toLowerCase().includes('add') || i.content.toLowerCase().includes('request'))));
+  // Fallback grounded synthesis: Group duplicate complaints by topic/keyword with mention counts
+  const complaints = itemsToUse.filter(i => i.sentiment === 'NEG');
+  const positives = itemsToUse.filter(i => i.sentiment === 'POS');
+  const featureReqs = itemsToUse.filter(i => i.sentiment === 'NEU' || (i.content && (i.content.toLowerCase().includes('feature') || i.content.toLowerCase().includes('add') || i.content.toLowerCase().includes('request') || i.content.toLowerCase().includes('would love'))));
+
+  const complaintGroups: Record<string, { count: number; items: typeof complaints }> = {};
+  for (const c of complaints) {
+    const text = c.content.toLowerCase();
+    let topic = 'General Usability & Workflow';
+    if (text.includes('onboard') || text.includes('invite') || text.includes('sign')) topic = 'Onboarding & Setup';
+    else if (text.includes('slow') || text.includes('load') || text.includes('latency') || text.includes('speed')) topic = 'Performance & Speed';
+    else if (text.includes('bill') || text.includes('price') || text.includes('invoice') || text.includes('cost')) topic = 'Billing & Subscriptions';
+    else if (text.includes('api') || text.includes('rate') || text.includes('limit') || text.includes('webhook')) topic = 'API & Integration Limits';
+    else if (text.includes('mobile') || text.includes('crash') || text.includes('app')) topic = 'Mobile App Stability';
+    else if (text.includes('ui') || text.includes('design') || text.includes('dark')) topic = 'UI & Interface Design';
+
+    if (!complaintGroups[topic]) complaintGroups[topic] = { count: 0, items: [] };
+    complaintGroups[topic].count++;
+    complaintGroups[topic].items.push(c);
+  }
 
   const sections: string[] = [];
+  sections.push(`### Executive Summary\nBased on ${itemsToUse.length} customer-authored feedback items retrieved from your workspace, here is the structured intelligence summary.`);
 
-  sections.push(`### Executive Summary\nBased on ${contextItems.length} relevant customer feedback items retrieved from your workspace, here is the synthesis of user sentiment and key themes.`);
-
-  if (complaints.length > 0) {
-    sections.push(
-      `### Top Complaints\n` +
-      complaints.slice(0, 4).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
-    );
+  if (Object.keys(complaintGroups).length > 0) {
+    const complaintLines = Object.entries(complaintGroups)
+      .sort((a, b) => b[1].count - a[1].count)
+      .map(([topic, group]) => {
+        const citations = group.items.map(i => `[ID:${i.id}]`).join(' ');
+        const sampleQuote = group.items[0]?.content ? ` — "${group.items[0].content.slice(0, 100)}..."` : '';
+        return `- **${topic}** (${group.count} mention${group.count > 1 ? 's' : ''}):${sampleQuote} ${citations}`;
+      });
+    sections.push(`### Top Customer Complaints\n${complaintLines.join('\n')}`);
   }
 
   if (positives.length > 0) {
     sections.push(
       `### Top Positive Feedback\n` +
-      positives.slice(0, 3).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
+      positives.slice(0, 4).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
     );
   }
 
   if (featureReqs.length > 0) {
     sections.push(
-      `### Feature Requests & Suggestions\n` +
+      `### Feature Requests\n` +
       featureReqs.slice(0, 3).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
     );
   }
 
-  sections.push(`### Actionable Recommendations\n1. Prioritize addressing top customer complaints surrounding performance, usability, and API limits.\n2. Leverage positive customer feedback to highlight core platform strengths.`);
+  const recs: string[] = [];
+  if (complaintGroups['Onboarding & Setup']) recs.push('Streamline onboarding workflows and clarify team invite confirmation steps.');
+  if (complaintGroups['Performance & Speed']) recs.push('Optimize dashboard loading speeds and query latency.');
+  if (complaintGroups['Billing & Subscriptions']) recs.push('Improve billing portal reliability and invoice access.');
+  if (complaintGroups['API & Integration Limits']) recs.push('Review API rate limits for high-volume enterprise accounts.');
+  if (recs.length === 0) recs.push('Address top customer complaints identified in feedback records.');
+
+  sections.push(`### Recommendations\n${recs.map((r, idx) => `${idx + 1}. ${r}`).join('\n')}`);
 
   return {
     answer: sections.join('\n\n'),
-    citedFeedbackIds: contextItems.map((i) => i.id),
+    citedFeedbackIds: itemsToUse.map((i) => i.id),
   };
 }
 
