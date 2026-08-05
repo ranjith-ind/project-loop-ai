@@ -194,44 +194,124 @@ export default function InboxPage() {
     setCsvError('');
     setCsvResult(null);
     
-    try {
-      const lines = csvText.trim().split('\n');
-      const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-      // Resolve flexible content column names to the canonical 'content' key
-      const CONTENT_ALIASES = ['content', 'description', 'feedback', 'review', 'text'];
-      const contentHeader = headers.find(h => CONTENT_ALIASES.includes(h.toLowerCase()));
-      const items = lines.slice(1).map(line => {
-        const values = line.split(',').map(v => v.trim().replace(/^"|"$/g, ''));
-        const obj: any = {};
-        headers.forEach((h, i) => { obj[h] = values[i] || ''; });
-        // Map the matched header to 'content' so the API always receives a consistent key
-        if (contentHeader && contentHeader !== 'content') {
-          obj.content = obj[contentHeader];
+    // Simple helper for double-quoted CSV values
+    const parseCsvLine = (line: string): string[] => {
+      const result: string[] = [];
+      let current = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const char = line[i];
+        if (char === '"') {
+          inQuotes = !inQuotes;
+        } else if (char === ',' && !inQuotes) {
+          result.push(current.trim().replace(/^"|"$/g, ''));
+          current = '';
+        } else {
+          current += char;
         }
-        return obj;
-      }).filter(item => item.content);
-      
-      if (items.length === 0) {
-        try {
-          const jsonItems = JSON.parse(csvText);
-          if (Array.isArray(jsonItems)) {
-            const res = await fetch('/api/feedback/import', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ items: jsonItems }),
-            });
-            if (res.ok) {
-              const data = await res.json();
-              setCsvResult(data);
-              fetchFeedback();
-            } else {
-              const err = await res.json();
-              setCsvError(err.error || 'Import failed');
-            }
-            return;
+      }
+      result.push(current.trim().replace(/^"|"$/g, ''));
+      return result;
+    };
+
+    try {
+      // First try checking if it is raw JSON array
+      try {
+        const jsonItems = JSON.parse(csvText);
+        if (Array.isArray(jsonItems)) {
+          const res = await fetch('/api/feedback/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ items: jsonItems }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            setCsvResult(data);
+            fetchFeedback();
+          } else {
+            const err = await res.json();
+            setCsvError(err.error || 'Import failed');
           }
-        } catch {}
-        setCsvError('No valid rows found. Expected CSV with content column or JSON array.');
+          return;
+        }
+      } catch {}
+
+      const lines = csvText.trim().split('\n');
+      if (lines.length < 1) {
+        setCsvError("Required columns missing. Expected at least Content and Channel.");
+        return;
+      }
+
+      const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+      
+      const ALIAS_MAP: Record<string, string> = {
+        content: 'content', feedback: 'content', review: 'content', description: 'content', text: 'content',
+        company: 'company', organization: 'company', brand: 'company',
+        customer_label: 'customer_label', customer: 'customer_label', customer_name: 'customer_label', customername: 'customer_label',
+        customerlabel: 'customer_label', customerLabel: 'customer_label',
+        channel: 'channel', source: 'channel', platform: 'channel',
+        country: 'country', location: 'country',
+        source_ref: 'source_ref', sourceref: 'source_ref', 'source-ref': 'source_ref', sourceRef: 'source_ref',
+        tags: 'tags',
+        priority: 'priority',
+        status: 'status'
+      };
+
+      const mappedHeaderKeys = headers.map(h => ALIAS_MAP[h.toLowerCase()]).filter(Boolean);
+      const hasContentHeader = mappedHeaderKeys.includes('content');
+      const hasChannelHeader = mappedHeaderKeys.includes('channel');
+
+      if (!hasContentHeader || !hasChannelHeader) {
+        setCsvError("Required columns missing. Expected at least Content and Channel.");
+        return;
+      }
+
+      const items = lines.slice(1).map(line => {
+        if (!line.trim()) return null;
+        const values = parseCsvLine(line);
+        const obj: any = {};
+        
+        headers.forEach((h, i) => {
+          const mappedKey = ALIAS_MAP[h.toLowerCase()];
+          if (mappedKey) {
+            obj[mappedKey] = values[i] || '';
+          }
+        });
+
+        // 1. Content: required validation
+        if (!obj.content || !obj.content.trim()) {
+          return null;
+        }
+
+        // 2. Channel: required, default to "Unknown" if missing
+        if (!obj.channel || !obj.channel.trim()) {
+          obj.channel = 'Unknown';
+        }
+
+        // 3. Company & Customer label: default to ""
+        obj.company = obj.company || '';
+        obj.customer_label = obj.customer_label || '';
+
+        // 4. Country: default to null
+        if (!obj.country || !obj.country.trim()) {
+          obj.country = null;
+        }
+
+        // Optional parameters passed if exists
+        if (obj.source_ref !== undefined) obj.source_ref = obj.source_ref.trim() || null;
+        if (obj.tags !== undefined) {
+          try {
+            obj.tags = JSON.parse(obj.tags);
+          } catch {}
+        }
+        if (obj.priority !== undefined) obj.priority = obj.priority.trim() || null;
+        if (obj.status !== undefined) obj.status = obj.status.trim() || null;
+
+        return obj;
+      }).filter(Boolean);
+
+      if (items.length === 0) {
+        setCsvError("Required columns missing. Expected at least Content and Channel.");
         return;
       }
       
@@ -249,7 +329,7 @@ export default function InboxPage() {
         setCsvError(err.error || 'Import failed');
       }
     } catch (e) {
-      setCsvError('Parse error: ensure format is content,channel,company,customer_label');
+      setCsvError('Required columns missing. Expected at least Content and Channel.');
     } finally {
       setCsvImporting(false);
     }

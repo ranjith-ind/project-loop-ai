@@ -20,6 +20,11 @@ const RelaxedImportSchema = z.object({
       customer_label: z.string().nullable().optional(),
       company: z.string().nullable().optional(),
       country: z.string().nullable().optional(),
+      source_ref: z.string().nullable().optional(),
+      sourceRef: z.string().nullable().optional(),
+      tags: z.any().optional(),
+      priority: z.string().nullable().optional(),
+      status: z.string().nullable().optional(),
     }).passthrough()
   ).min(1, 'At least one item required').max(500, 'Maximum 500 items per import'),
 });
@@ -42,36 +47,81 @@ export async function POST(req: Request) {
 
   for (const item of items) {
     try {
-      // Resolve flexible content column names to the canonical 'content' key.
-      // Accepts: content, Content, description, Description, feedback, Feedback,
-      //          review, Review, text, Text
-      if (!item.content) {
-        const CONTENT_ALIASES = ['description', 'feedback', 'review', 'text'];
-        const record = item as Record<string, any>;
-        for (const alias of CONTENT_ALIASES) {
-          const val = record[alias] || record[alias.charAt(0).toUpperCase() + alias.slice(1)];
-          if (val) { item.content = val; break; }
+      const record = item as Record<string, any>;
+      
+      // Resolve aliases using case-insensitive checks
+      const findVal = (keys: string[]): any => {
+        for (const k of keys) {
+          const val = record[k] ?? record[k.charAt(0).toUpperCase() + k.slice(1)] ?? record[k.toLowerCase()];
+          if (val !== undefined && val !== null) return val;
+        }
+        return undefined;
+      };
+
+      // 1. Content: required
+      const content = findVal(['content', 'feedback', 'review', 'description', 'text']);
+      if (!content || !String(content).trim()) {
+        results.failed++;
+        results.errors.push("Required columns missing. Expected at least Content and Channel.");
+        continue;
+      }
+
+      // 2. Channel: required (default to "Unknown" if missing)
+      const rawChannel = findVal(['channel', 'source', 'platform']);
+      const channel = (rawChannel !== undefined && rawChannel !== null && String(rawChannel).trim()) ? String(rawChannel).trim() : 'Unknown';
+
+      // 3. Company: default to ""
+      const rawCompany = findVal(['company', 'organization', 'brand']);
+      const company = (rawCompany !== undefined && rawCompany !== null) ? String(rawCompany).trim() : '';
+
+      // 4. Customer label: default to ""
+      const rawCustomer = findVal(['customer_label', 'customer', 'customer_name', 'customername', 'customerlabel', 'customerLabel']);
+      const customerLabel = (rawCustomer !== undefined && rawCustomer !== null) ? String(rawCustomer).trim() : '';
+
+      // 5. Country: default to null
+      const rawCountry = findVal(['country', 'location']);
+      const country = (rawCountry !== undefined && rawCountry !== null && String(rawCountry).trim()) ? String(rawCountry).trim() : null;
+
+      // 6. Optional parameters pass-through
+      const sourceRef = findVal(['source_ref', 'sourceref', 'sourceRef']) || null;
+      const priority = findVal(['priority']) || 'MEDIUM';
+      const status = findVal(['status']) || 'NEW';
+      const rawTags = findVal(['tags']);
+      let tagsArr: string[] = [];
+      if (rawTags) {
+        if (Array.isArray(rawTags)) {
+          tagsArr = rawTags.map(String);
+        } else if (typeof rawTags === 'string') {
+          try {
+            tagsArr = JSON.parse(rawTags);
+            if (!Array.isArray(tagsArr)) tagsArr = [rawTags];
+          } catch {
+            tagsArr = [rawTags];
+          }
         }
       }
-      if (!item.content) { results.failed++; continue; }
-      const aiResult = await classifyFeedback(item.content, existingThemes.map((t: any) => t.name));
+
+      const aiResult = await classifyFeedback(String(content), existingThemes.map((t: any) => t.name));
       const feedback = await db.feedback.create({
         data: {
-          content: item.content,
-          channel: item.channel || 'Import',
-          customerLabel: item.customerLabel || item.customer_label || 'Standard Customer',
-          company: item.company || null,
-          country: item.country || null,
+          content: String(content).trim(),
+          channel,
+          customerLabel,
+          company: company || null,
+          country,
+          sourceRef: sourceRef ? String(sourceRef).trim() : null,
           sentiment: aiResult.sentiment,
           sentimentScore: aiResult.sentimentScore,
-          status: 'NEW',
+          priority: String(priority).trim(),
+          status: String(status).trim(),
           featureArea: aiResult.featureArea,
           rationale: aiResult.rationale,
-          // Serialize AI themes into the tags JSON string column
-          tags: serializeTags(Array.isArray(aiResult.themes) ? aiResult.themes : []),
+          // Serialize AI themes combined with optional imported tags into tags JSON string
+          tags: serializeTags([...tagsArr, ...(Array.isArray(aiResult.themes) ? aiResult.themes : [])]),
           workspaceId: session!.workspaceId,
         },
       });
+
       // Attach themes
       for (const themeName of aiResult.themes) {
         let theme = await db.theme.findFirst({ where: { name: themeName, workspaceId: session!.workspaceId } });
@@ -80,8 +130,9 @@ export async function POST(req: Request) {
         }
         await db.feedbackTheme.create({ data: { feedbackId: feedback.id, themeId: theme.id, confidence: 0.85 } });
       }
+
       // Generate and store vector embedding so item is searchable via Ask LOOP
-      const vector = generateSimpleEmbedding(item.content);
+      const vector = generateSimpleEmbedding(String(content));
       await db.embedding.upsert({
         where: { feedbackId: feedback.id },
         create: { feedbackId: feedback.id, vectorJson: JSON.stringify(vector) },
