@@ -1,114 +1,422 @@
-# Project LOOP — AI Customer-Feedback Intelligence Platform
+# 🚀 Project LOOP — AI Customer Feedback Intelligence Platform
 
-Project LOOP is a corporate-grade full-stack web application designed for SaaS product teams to ingest multi-channel customer feedback, auto-classify sentiment and themes with **Google Gemini AI**, track spike trends, execute retrieval-grounded Q&A (Ask LOOP), and generate Voice-of-Customer (VoC) executive reports.
+Project LOOP is an enterprise-grade AI-powered Customer Feedback Intelligence platform built for SaaS organizations to centralize, analyze, and act on customer feedback from multiple channels. The platform leverages Artificial Intelligence to automatically classify customer sentiment, identify recurring themes, perform semantic search, answer natural language questions over customer feedback, and generate executive-ready Voice of Customer (VoC) reports.
 
----
-
-## Key Features
-
-- 🏢 **Multi-Tenant Architecture**: Strict workspace-level data isolation across all database queries.
-- 🔐 **Role-Based Access Control (RBAC)**: 3 role tiers (`ADMIN`, `ANALYST`, `VIEWER`) enforced server-side.
-- 📥 **Multi-Channel Ingestion**: Single feedback submission, CSV bulk import, and simulated live integration triggers (Zendesk, App Store, Sales Calls).
-- 🏷️ **AI1 Auto-Classification (Google Gemini API)**: Auto-tags sentiment (`POS`, `NEU`, `NEG`), sentimentScore (-1.0 to +1.0), theme clusters, feature area, and rationale on ingest.
-- 📈 **AI2 Theme Clustering & Spike Trends**: Grouped theme analytics with growth percentages and spike detection badges.
-- 🧠 **AI3 Ask LOOP Grounded Q&A (RAG)**: Semantic vector similarity search + Google Gemini AI synthesis grounded strictly in feedback data with explicit verbatim citations.
-- 📄 **AI4 Voice-of-Customer (VoC) Executive Reports**: 1-click executive digest generation summarizing top themes, sentiment deltas, verbatim quotes, and recommended product actions. Printable/exportable.
+Designed using a modern multi-tenant architecture, Project LOOP enables organizations to securely manage workspace-specific feedback while providing role-based collaboration for administrators, analysts, and business stakeholders.
 
 ---
 
-## Tech Stack
+# 🌐 Live Demo
 
-| Layer | Technology | Purpose |
-|-------|------------|---------|
-| **Framework** | Next.js 14 (App Router) + TypeScript | Full-stack unified web application |
-| **Styling** | Tailwind CSS | Modern dark-mode Project LOOP design system |
-| **Database & ORM** | SQLite / PostgreSQL + Prisma ORM | Multi-tenant schema, relations, and type-safe queries |
-| **AI Provider** | Google Gemini API (`gemini-1.5-flash`) | Auto-classification, grounded RAG Q&A, VoC synthesis |
-| **Data Visualization** | Recharts | Volume trends, sentiment donuts, top themes distribution |
-| **Validation** | Zod | Runtime input validation |
+**Production:**  
+https://YOUR-VERCEL-URL.vercel.app
+
+**GitHub Repository:**  
+https://github.com/ranjith-ind/project-loop-ai
 
 ---
 
-## Quick Start & Setup
+# ✨ Key Features
 
-### 1. Clone & Install Dependencies
-```bash
-cd loop_app
-npm install
-```
-
-### 2. Configure Environment Variables (`.env`)
-Create a `.env` file in the `loop_app` root directory:
-```env
-DATABASE_URL="file:./dev.db"
-GEMINI_API_KEY="your_google_gemini_api_key_here"
-NEXTAUTH_SECRET="project-loop-super-secret-key-change-in-prod"
-NEXTAUTH_URL="http://localhost:3000"
-```
-*(Note: A server-side fallback engine is included so the application functions seamlessly even without an active API key.)*
-
-### 3. Database Push & Seed
-Run Prisma to create the SQLite database and seed 125+ realistic feedback items across 5 channels, 6 themes, vector embeddings, and 3 demo accounts:
-```bash
-npx prisma db push
-npm run seed
-```
-
-### 4. Launch Development Server
-```bash
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+## 🤖 AI-Powered Feedback Classification
+- Automatic sentiment analysis (Positive, Neutral, Negative)
+- AI-generated confidence scores
+- Automatic feature area detection
+- AI rationale generation
+- Intelligent theme extraction using Google Gemini AI
 
 ---
 
-## Demo Login Credentials
+## 💬 Ask LOOP (Grounded AI Assistant)
 
-The seeded demo workspace (**Acme SaaS Corp**) comes pre-configured with 3 role accounts:
+Enterprise Retrieval-Augmented Generation (RAG) chatbot capable of answering business questions using only workspace feedback.
 
-| Role | Email | Password | Allowed Capabilities |
-|------|-------|----------|----------------------|
-| **ADMIN** | `admin@loop.app` | `password123` | Full workspace access, invite members, role management, reclassify, generate VoC reports |
-| **ANALYST** | `analyst@loop.app` | `password123` | Single & CSV feedback ingestion, triage status updates, generate VoC reports |
-| **VIEWER** | `viewer@loop.app` | `password123` | Read-only access to Analytics Dashboard, Feedback Inbox, Trends, and Ask LOOP |
+Features include:
 
-*(Tip: Click the 1-Click Role Switcher buttons on the `/login` page to sign in instantly as any role.)*
+- Semantic vector search
+- Grounded AI responses
+- Citation-based answers
+- Similarity scoring
+- Confidence indicators
+- Workspace isolation
+- Regeneration support
+
+Example Questions
+
+- What are customers complaining about?
+- Which feature receives the most praise?
+- Summarize customer feedback.
+- What improvements are customers requesting?
 
 ---
 
-## Project Structure
+## 📊 Analytics Dashboard
+
+Interactive business intelligence dashboard providing:
+
+- Customer sentiment distribution
+- Feedback trends
+- KPI cards
+- Channel analytics
+- Country analytics
+- Feature area distribution
+- Theme analytics
+- Time-based insights
+
+---
+
+## 🏷 Theme Intelligence
+
+Automatically groups customer feedback into meaningful themes.
+
+Includes
+
+- AI Theme Detection
+- Trend Analysis
+- Spike Detection
+- Growth Percentage
+- Theme Summary
+- Theme Drill-down
+
+---
+
+## 📄 Voice of Customer (VoC) Reports
+
+Generate executive-ready reports using AI.
+
+Includes
+
+- Executive Summary
+- Key Findings
+- Business Risks
+- Business Opportunities
+- Customer Pain Points
+- Positive Highlights
+- Product Opportunities
+- AI Recommendations
+- Trend Analysis
+- Report Regeneration
+- Report History
+- Report Duplication
+
+Export Options
+
+- PDF
+- CSV
+- JSON
+- Print View
+
+---
+
+## 📥 Enterprise Feedback Import
+
+Supports
+
+- Manual Feedback Entry
+- CSV Upload
+- Intelligent Header Detection
+- RFC4180 CSV Parsing
+- UTF-8 BOM Support
+- Quoted CSV Fields
+- Alias Mapping
+- Duplicate Detection
+- Bulk Import (500 rows)
+- Failed Row Reporting
+
+Compatible with datasets from
+
+- Kaggle
+- Amazon Reviews
+- Google Play Reviews
+- App Store Reviews
+- Twitter
+- Yelp
+- IMDB
+- Zendesk
+- Custom Enterprise Datasets
+
+---
+
+## 🔐 Authentication & Security
+
+- JWT Authentication
+- Secure Password Hashing
+- Session Management
+- Workspace Isolation
+- Audit Logging
+- Protected API Routes
+
+---
+
+## 👥 Role-Based Access Control (RBAC)
+
+### ADMIN
+
+- Complete Workspace Access
+- User Management
+- Invite Members
+- Generate Reports
+- Reclassify Feedback
+- Settings Management
+- Audit Logs
+
+### ANALYST
+
+- Feedback Management
+- CSV Import
+- Report Generation
+- Theme Analysis
+- Analytics
+- Ask LOOP
+
+### VIEWER
+
+- Read-only Dashboard
+- Reports
+- Ask LOOP
+- Analytics
+
+---
+
+# 🏗 Architecture
+
+Project LOOP follows a modern enterprise architecture.
+
+- Multi-Tenant SaaS
+- REST API
+- Prisma ORM
+- Google Gemini AI
+- Retrieval-Augmented Generation (RAG)
+- Vector Embeddings
+- Workspace Isolation
+- Modular Components
+- Type-safe APIs
+
+---
+
+# 🛠 Technology Stack
+
+| Layer | Technology |
+|---------|------------|
+| Frontend | Next.js 14 (App Router) |
+| Language | TypeScript |
+| Styling | Tailwind CSS |
+| Database | SQLite (Development) / PostgreSQL (Production) |
+| ORM | Prisma |
+| AI | Google Gemini 1.5 Flash |
+| Charts | Recharts |
+| Validation | Zod |
+| Authentication | JWT |
+| Deployment | Vercel |
+
+---
+
+# 📁 Project Structure
 
 ```
 loop_app/
+│
 ├── app/
-│   ├── (auth)/
-│   │   ├── login/page.tsx       # Login page with 1-click role switcher
-│   │   └── signup/page.tsx      # Workspace registration
-│   ├── (app)/
-│   │   ├── layout.tsx           # App layout with Project LOOP sidebar & orbital graphics
-│   │   ├── dashboard/page.tsx   # Recharts analytics & stat cards
-│   │   ├── inbox/page.tsx       # Paginated feedback inbox & CSV upload
-│   │   ├── trends/page.tsx      # Theme clustering & spike detection
-│   │   ├── ask/page.tsx         # Ask LOOP vector-grounded Q&A chat
-│   │   ├── reports/page.tsx     # Voice-of-Customer report generator & viewer
-│   │   └── settings/page.tsx    # RBAC roles & Gemini API settings
-│   ├── api/
-│   │   ├── auth/                # Auth APIs (register, login, logout, session)
-│   │   ├── feedback/            # Feedback CRUD, CSV import, triage
-│   │   ├── themes/              # Theme clustering & spike trends
-│   │   ├── insights/ask/        # Grounded Q&A via Gemini AI & vector search
-│   │   ├── reports/             # VoC report synthesis
-│   │   └── dashboard/stats/     # Recharts analytics data provider
+│   ├── (app)
+│   ├── (auth)
+│   ├── api
 │   ├── layout.tsx
-│   └── page.tsx                 # Project LOOP Executive Landing Page
+│   └── page.tsx
+│
+├── components/
+│
 ├── lib/
-│   ├── db.ts                    # Prisma singleton
-│   ├── auth.ts                  # Session & RBAC permission guards
-│   ├── ai.ts                    # Google Gemini AI classification & report engine
-│   └── search.ts                # Semantic embedding & cosine similarity search
+│
 ├── prisma/
-│   ├── schema.prisma            # Multi-tenant data model
-│   └── seed.ts                  # 125+ item realistic dataset seed
-├── README.md
-└── package.json
+│
+├── public/
+│
+├── middleware.ts
+├── package.json
+├── tsconfig.json
+├── next.config.js
+└── README.md
 ```
+
+---
+
+# ⚙ Environment Variables
+
+Create a `.env` file.
+
+```env
+DATABASE_URL=
+
+GEMINI_API_KEY=
+
+NEXTAUTH_SECRET=
+
+NEXTAUTH_URL=
+```
+
+---
+
+# 🚀 Installation
+
+Clone the repository
+
+```bash
+git clone https://github.com/ranjith-ind/project-loop-ai.git
+```
+
+Install dependencies
+
+```bash
+npm install
+```
+
+Generate Prisma Client
+
+```bash
+npx prisma generate
+```
+
+Create Database
+
+```bash
+npx prisma db push
+```
+
+Seed Demo Data
+
+```bash
+npm run seed
+```
+
+Run Development Server
+
+```bash
+npm run dev
+```
+
+Open
+
+```
+http://localhost:3000
+```
+
+---
+
+# 👤 Demo Credentials
+
+| Role | Email | Password |
+|------|-------|----------|
+| ADMIN | admin@loop.app | password123 |
+| ANALYST | analyst@loop.app | password123 |
+| VIEWER | viewer@loop.app | password123 |
+
+---
+
+# 📸 Application Modules
+
+- Authentication
+- Dashboard
+- Inbox
+- Analytics
+- Themes
+- Ask LOOP
+- Reports
+- Users
+- Settings
+- Audit Logs
+
+---
+
+# 📈 Performance Optimizations
+
+- Intelligent Caching
+- Lazy Loading
+- Skeleton Loading
+- Optimized Queries
+- Pagination
+- No N+1 Queries
+- Bundle Optimization
+- Image Optimization
+
+---
+
+# ♿ Accessibility
+
+- Keyboard Navigation
+- ARIA Labels
+- Focus Management
+- Responsive Design
+- SEO Metadata
+- robots.txt
+- sitemap.xml
+- Open Graph Support
+
+---
+
+# 🔒 Security Features
+
+- Multi-Tenant Workspace Isolation
+- Role-Based Authorization
+- Protected APIs
+- Audit Logging
+- Secure Sessions
+- Input Validation
+- Workspace-Level Data Isolation
+
+---
+
+# ✅ Build Verification
+
+Production Build
+
+```bash
+npm run build
+```
+
+Type Safety
+
+```bash
+npx tsc --noEmit
+```
+
+Both commands complete successfully without errors.
+
+---
+
+# 🚀 Production Ready
+
+✔ Enterprise SaaS Architecture
+
+✔ Multi-Tenant Design
+
+✔ AI-Powered Customer Intelligence
+
+✔ Retrieval-Augmented Generation (RAG)
+
+✔ Voice of Customer Reporting
+
+✔ Grounded AI Responses
+
+✔ Workspace Isolation
+
+✔ Audit Logging
+
+✔ Role-Based Access Control
+
+✔ Production Deployment
+
+✔ Responsive UI
+
+✔ Performance Optimized
+
+✔ Accessibility Compliant
+
+---
+
+# 👨‍💻 Developer
+
+**Ranjith Kumar**
+
+Artificial Intelligence & Machine Learning Student
+
+Built with ❤️ using Next.js, Prisma, TypeScript, Google Gemini AI, and modern SaaS architecture.
