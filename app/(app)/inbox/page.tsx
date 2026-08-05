@@ -2,8 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { 
-  Search, Filter, Plus, FileUp, ChevronDown, ChevronUp, 
+import {
+  Search, Filter, Plus, FileUp, ChevronDown, ChevronUp,
   MoreHorizontal, Trash2, CheckCircle2, AlertCircle, X,
   MessageSquare, Sparkles, AlertTriangle, ArrowRight, XCircle
 } from 'lucide-react';
@@ -65,7 +65,7 @@ export default function InboxPage() {
 
   const [csvText, setCsvText] = useState('');
   const [csvImporting, setCsvImporting] = useState(false);
-  const [csvResult, setCsvResult] = useState<{imported: number, failed: number} | null>(null);
+  const [csvResult, setCsvResult] = useState<{ imported: number, failed: number } | null>(null);
   const [csvError, setCsvError] = useState('');
 
   const [fetchError, setFetchError] = useState('');
@@ -126,7 +126,7 @@ export default function InboxPage() {
   const handleBulkAction = async (action: 'REVIEWED' | 'ACTIONED' | 'DELETE') => {
     const ids = Array.from(selectedIds);
     if (ids.length === 0) return;
-    
+
     try {
       if (action === 'DELETE') {
         await Promise.all(ids.map(id => fetch(`/api/feedback/${id}`, { method: 'DELETE' })));
@@ -193,25 +193,55 @@ export default function InboxPage() {
     setCsvImporting(true);
     setCsvError('');
     setCsvResult(null);
-    
-    // Simple helper for double-quoted CSV values
-    const parseCsvLine = (line: string): string[] => {
-      const result: string[] = [];
-      let current = '';
+
+    // Robust RFC 4180 CSV parser
+    const parseCSV = (text: string): string[][] => {
+      const cleanText = text
+        .replace(/^\uFEFF/, '') // Remove UTF-8 BOM
+        .replace(/\r\n/g, '\n') // Normalize CRLF to LF
+        .replace(/\r/g, '\n');  // Normalize CR to LF
+
+      const rows: string[][] = [];
+      let row: string[] = [];
+      let cell = '';
       let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const char = line[i];
+
+      let i = 0;
+      while (i < cleanText.length) {
+        const char = cleanText[i];
+
         if (char === '"') {
-          inQuotes = !inQuotes;
+          if (inQuotes && cleanText[i + 1] === '"') {
+            cell += '"';
+            i += 2;
+          } else {
+            inQuotes = !inQuotes;
+            i++;
+          }
         } else if (char === ',' && !inQuotes) {
-          result.push(current.trim().replace(/^"|"$/g, ''));
-          current = '';
+          row.push(cell);
+          cell = '';
+          i++;
+        } else if (char === '\n' && !inQuotes) {
+          row.push(cell);
+          rows.push(row);
+          row = [];
+          cell = '';
+          i++;
         } else {
-          current += char;
+          cell += char;
+          i++;
         }
       }
-      result.push(current.trim().replace(/^"|"$/g, ''));
-      return result;
+
+      if (cell || row.length > 0 || cleanText[cleanText.length - 1] === ',') {
+        row.push(cell);
+      }
+      if (row.length > 0) {
+        rows.push(row);
+      }
+
+      return rows;
     };
 
     try {
@@ -234,25 +264,35 @@ export default function InboxPage() {
           }
           return;
         }
-      } catch {}
+      } catch { }
 
-      const lines = csvText.trim().split('\n');
-      if (lines.length < 1) {
+      const rows = parseCSV(csvText.trim());
+      if (rows.length < 1) {
         setCsvError("No feedback content column was detected.\nDetected columns: None\nSupported aliases: content, feedback, review, review_text, reviewText, text, message, comment, body, description, tweet, post, complaint, feedback_text");
         return;
       }
 
-      const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
+      // Sanitize headers: remove BOM, trim whitespace, and clean surrounding quotes
+      const sanitizeHeader = (h: string) => {
+        let cleaned = h.replace(/^\uFEFF/, '').trim();
+        if (cleaned.startsWith('"') && cleaned.endsWith('"')) {
+          cleaned = cleaned.slice(1, -1).trim();
+        }
+        return cleaned;
+      };
+
+      const headers = rows[0].map(sanitizeHeader);
 
       // Intelligent header mapping detection
       const ALIAS_GROUPS: Record<string, string[]> = {
-        content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext'],
+        content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext', 'reviewtext', 'contenttext'],
         channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application'],
         company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'app'],
         customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client'],
         country: ['country', 'location', 'region', 'nation', 'state', 'city'],
         sentiment: ['sentiment', 'rating', 'score', 'stars', 'priorityscore'],
-        status: ['status', 'state']
+        status: ['status', 'state'],
+        source_ref: ['sourceref', 'sourceref', 'source-ref', 'source_ref']
       };
 
       const schemaLabelMap: Record<string, string> = {
@@ -262,19 +302,25 @@ export default function InboxPage() {
         customer_label: 'Customer Label',
         country: 'Country',
         sentiment: 'Sentiment',
-        status: 'Status'
+        status: 'Status',
+        source_ref: 'Source Ref'
       };
 
       const mapping: Record<string, string> = {};
       const mappedSchemaKeys = new Set<string>();
 
-      const normalize = (str: string) => str.toLowerCase().replace(/[-_\s\.]+/g, '');
+      const normalize = (str: string) =>
+        str
+          .replace(/^\uFEFF/, '')
+          .toLowerCase()
+          .replace(/["']/g, '')
+          .replace(/[^a-z0-9]/g, '');
 
-      // Pass 1: exact schema key name matching
+      // Pass 1: exact schema key name matching (normalizing both values to handle things like customer_label matching customerlabel)
       for (const h of headers) {
         const norm = normalize(h);
         for (const key of Object.keys(ALIAS_GROUPS)) {
-          if (norm === key) {
+          if (norm === normalize(key)) {
             mapping[h] = key;
             mappedSchemaKeys.add(key);
             break;
@@ -313,22 +359,25 @@ export default function InboxPage() {
         }
       }
 
+      // Add temporary debug logging as required
+      console.log("Parsed Headers:\n", JSON.stringify(headers, null, 2));
+      console.log("Detected Mapping:\n", JSON.stringify(mapping, null, 2));
+      console.log("First Parsed Row:\n", JSON.stringify(rows[1] || null, null, 2));
+
       const detectedColumns = Object.entries(mapping).map(([h, key]) => `${h} → ${schemaLabelMap[key]}`);
       const hasContentHeader = mappedSchemaKeys.has('content');
 
       if (!hasContentHeader) {
         const supportedAliases = ['content', 'feedback', 'review', 'review_text', 'reviewText', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedback_text'];
-        setCsvError(`No feedback content column was detected.\n\nDetected columns:\n${
-          detectedColumns.length > 0 ? detectedColumns.join('\n') : 'None'
-        }\n\nSupported aliases:\n${supportedAliases.join(', ')}`);
+        setCsvError(`No feedback content column was detected.\n\nDetected columns:\n${detectedColumns.length > 0 ? detectedColumns.join('\n') : 'None'
+          }\n\nSupported aliases:\n${supportedAliases.join(', ')}`);
         return;
       }
 
-      const items = lines.slice(1).map(line => {
-        if (!line.trim()) return null;
-        const values = parseCsvLine(line);
+      const items = rows.slice(1).map(values => {
+        if (values.length === 0 || values.every(v => !v.trim())) return null;
         const obj: any = {};
-        
+
         headers.forEach((h, i) => {
           const mappedKey = mapping[h];
           if (mappedKey) {
@@ -360,7 +409,7 @@ export default function InboxPage() {
         if (obj.tags !== undefined) {
           try {
             obj.tags = JSON.parse(obj.tags);
-          } catch {}
+          } catch { }
         }
         if (obj.priority !== undefined) obj.priority = obj.priority.trim() || null;
         if (obj.status !== undefined) obj.status = obj.status.trim() || null;
@@ -372,7 +421,7 @@ export default function InboxPage() {
         setCsvError("No feedback content column was detected.\nDetected columns: None\nSupported aliases: content, feedback, review, review_text, reviewText, text, message, comment, body, description, tweet, post, complaint, feedback_text");
         return;
       }
-      
+
       const res = await fetch('/api/feedback/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -486,14 +535,14 @@ export default function InboxPage() {
           <button className="text-xs text-[#A1A1AA] hover:text-[#FAFAFA] transition-colors mr-2">
             Simulate Data
           </button>
-          <button 
+          <button
             onClick={() => setShowCsvModal(true)}
             className="border border-[#2A2A2A] text-[#A1A1AA] text-sm px-4 py-2.5 rounded-[10px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] flex items-center gap-2 transition-colors"
           >
             <FileUp className="w-4 h-4" />
             CSV Import
           </button>
-          <button 
+          <button
             onClick={() => setShowAddModal(true)}
             className="bg-[#FAFAFA] text-[#0A0A0A] rounded-[10px] px-4 py-2.5 text-sm font-medium hover:opacity-90 flex items-center gap-2 transition-opacity"
           >
@@ -507,9 +556,9 @@ export default function InboxPage() {
       <div className="bg-[#131313] border border-[#2A2A2A] rounded-[14px] p-4 flex flex-wrap gap-4 items-center">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 absolute left-3.5 top-3 text-[#71717A]" />
-          <input 
-            type="text" 
-            placeholder="Search feedback..." 
+          <input
+            type="text"
+            placeholder="Search feedback..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full bg-[#111111] border border-[#2A2A2A] rounded-[10px] pl-10 pr-3.5 py-2.5 text-sm text-[#FAFAFA] focus:border-[#3B3B3B] focus:outline-none placeholder:text-[#71717A] transition-colors"
@@ -607,8 +656,8 @@ export default function InboxPage() {
             <thead className="bg-[#131313] border-b border-[#2A2A2A] text-[#A1A1AA]">
               <tr>
                 <th className="p-4 w-12 font-medium">
-                  <input 
-                    type="checkbox" 
+                  <input
+                    type="checkbox"
                     checked={selectedIds.size === items.length && items.length > 0}
                     onChange={toggleSelectAll}
                     className="rounded-[4px] border-[#2A2A2A] bg-[#111111] text-[#FAFAFA] focus:ring-0 focus:ring-offset-0 w-4 h-4 accent-[#FAFAFA]"
@@ -640,12 +689,12 @@ export default function InboxPage() {
               ) : (
                 items.map(item => (
                   <React.Fragment key={item.id}>
-                    <tr 
+                    <tr
                       className={`hover:bg-[#1F1F1F] transition-colors group ${expandedId === item.id ? 'bg-[#1F1F1F]' : ''}`}
                     >
                       <td className="p-4">
-                        <input 
-                          type="checkbox" 
+                        <input
+                          type="checkbox"
                           checked={selectedIds.has(item.id)}
                           onChange={() => toggleSelect(item.id)}
                           className="rounded-[4px] border-[#2A2A2A] bg-[#111111] text-[#FAFAFA] focus:ring-0 focus:ring-offset-0 w-4 h-4 accent-[#FAFAFA]"
@@ -664,9 +713,9 @@ export default function InboxPage() {
                       </td>
                       <td className="p-4">
                         <span className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium
-                          ${item.sentiment === 'POS' ? 'bg-[#16A34A]/10 text-[#16A34A]' : 
-                            item.sentiment === 'NEG' ? 'bg-[#DC2626]/10 text-[#DC2626]' : 
-                            'bg-[#2A2A2A] text-[#A1A1AA]'}`}>
+                          ${item.sentiment === 'POS' ? 'bg-[#16A34A]/10 text-[#16A34A]' :
+                            item.sentiment === 'NEG' ? 'bg-[#DC2626]/10 text-[#DC2626]' :
+                              'bg-[#2A2A2A] text-[#A1A1AA]'}`}>
                           {item.sentiment === 'POS' && <CheckCircle2 className="w-3 h-3" />}
                           {item.sentiment === 'NEG' && <AlertTriangle className="w-3 h-3" />}
                           {item.sentiment}
@@ -677,34 +726,34 @@ export default function InboxPage() {
                           {/* normalizeTags is a client-side backstop: the API already
                               normalizes, but this guards against any stale cache or
                               fallback mock data that might carry a raw string. */
-                          (() => {
-                            const tags = normalizeTags(item.tags);
-                            return (
-                              <>
-                                {tags.slice(0, 2).map(t => (
-                                  <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#A1A1AA] text-[11px]">
-                                    {t}
-                                  </span>
-                                ))}
-                                {tags.length > 2 && (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#71717A] text-[11px]">
-                                    +{tags.length - 2}
-                                  </span>
-                                )}
-                              </>
-                            );
-                          })()}
+                            (() => {
+                              const tags = normalizeTags(item.tags);
+                              return (
+                                <>
+                                  {tags.slice(0, 2).map(t => (
+                                    <span key={t} className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#A1A1AA] text-[11px]">
+                                      {t}
+                                    </span>
+                                  ))}
+                                  {tags.length > 2 && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#2A2A2A] text-[#71717A] text-[11px]">
+                                      +{tags.length - 2}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
                         </div>
                       </td>
                       <td className="p-4">
                         <span className={`text-xs font-medium
-                          ${item.priority === 'CRITICAL' ? 'text-[#DC2626]' : 
+                          ${item.priority === 'CRITICAL' ? 'text-[#DC2626]' :
                             item.priority === 'HIGH' ? 'text-[#D97706]' : 'text-[#71717A]'}`}>
                           {item.priority}
                         </span>
                       </td>
                       <td className="p-4">
-                        <select 
+                        <select
                           value={item.status}
                           onChange={(e) => handleStatusChange(item.id, e.target.value)}
                           className="bg-transparent border-none text-[#FAFAFA] text-sm focus:ring-0 p-0 cursor-pointer"
@@ -728,7 +777,7 @@ export default function InboxPage() {
                         </div>
                       </td>
                     </tr>
-                    
+
                     {/* Expanded Row Content */}
                     {expandedId === item.id && (
                       <tr className="bg-[#111111] border-b border-[#2A2A2A]">
@@ -743,7 +792,7 @@ export default function InboxPage() {
                                 <div>
                                   <h4 className="text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-1">Customer</h4>
                                   <p className="text-sm text-[#FAFAFA]">
-                                    {item.customerLabel || 'Unknown'} 
+                                    {item.customerLabel || 'Unknown'}
                                     {item.company && <span className="text-[#A1A1AA]"> at {item.company}</span>}
                                     {item.country && <span className="text-[#71717A]"> ({item.country})</span>}
                                   </p>
@@ -788,21 +837,21 @@ export default function InboxPage() {
             </tbody>
           </table>
         </div>
-        
+
         {/* Pagination */}
         <div className="p-4 border-t border-[#2A2A2A] flex items-center justify-between text-sm">
           <div className="text-[#71717A]">
             Showing <span className="text-[#FAFAFA]">{(page - 1) * 20 + 1}</span> to <span className="text-[#FAFAFA]">{Math.min(page * 20, total)}</span> of <span className="text-[#FAFAFA]">{total}</span> results
           </div>
           <div className="flex items-center gap-2">
-            <button 
+            <button
               disabled={page === 1}
               onClick={() => setPage(p => Math.max(1, p - 1))}
               className="border border-[#2A2A2A] text-[#A1A1AA] px-3 py-1.5 rounded-[8px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               Previous
             </button>
-            <button 
+            <button
               disabled={page === totalPages}
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
               className="border border-[#2A2A2A] text-[#A1A1AA] px-3 py-1.5 rounded-[8px] hover:bg-[#1F1F1F] hover:text-[#FAFAFA] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
@@ -826,7 +875,7 @@ export default function InboxPage() {
             <div className="p-5 space-y-4">
               <div>
                 <label className="block text-sm text-[#A1A1AA] mb-1.5">Feedback Text *</label>
-                <textarea 
+                <textarea
                   rows={4}
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
@@ -906,7 +955,7 @@ export default function InboxPage() {
                 Format: <span className="font-mono text-[#FAFAFA]">content, channel, company, customer_label, country</span>
               </div>
               <div>
-                <textarea 
+                <textarea
                   rows={6}
                   value={csvText}
                   onChange={(e) => setCsvText(e.target.value)}
