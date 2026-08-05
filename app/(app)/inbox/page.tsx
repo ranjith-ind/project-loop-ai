@@ -291,16 +291,21 @@ export default function InboxPage() {
 
       const headers = rows[0].map(sanitizeHeader);
 
-      // Intelligent header mapping detection
+      // 4-Stage Intelligent Column Detection
       const ALIAS_GROUPS: Record<string, string[]> = {
-        content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext', 'reviewtext', 'contenttext'],
-        channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application'],
-        company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'app'],
-        customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client'],
-        country: ['country', 'location', 'region', 'nation', 'state', 'city'],
+        content: [
+          'content', 'feedback', 'review', 'reviewtext', 'reviewbody', 'reviewcontent',
+          'customerfeedback', 'text', 'message', 'comment', 'comments', 'body', 'description',
+          'tweet', 'post', 'complaint', 'feedbacktext', 'summary', 'opinion', 'statement',
+          'caption', 'ticketcontent', 'userreview', 'userfeedback'
+        ],
+        channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application', 'app', 'store', 'site'],
+        company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'business', 'seller'],
+        customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client', 'reviewer', 'profile', 'handle'],
+        country: ['country', 'location', 'region', 'nation', 'state', 'city', 'place', 'locale'],
         sentiment: ['sentiment', 'rating', 'score', 'stars', 'priorityscore'],
         status: ['status', 'state'],
-        source_ref: ['sourceref', 'sourceref', 'source-ref', 'source_ref']
+        source_ref: ['sourceref', 'source-ref', 'source_ref']
       };
 
       const schemaLabelMap: Record<string, string> = {
@@ -324,7 +329,7 @@ export default function InboxPage() {
           .replace(/["']/g, '')
           .replace(/[^a-z0-9]/g, '');
 
-      // Pass 1: exact schema key name matching (normalizing both values to handle things like customer_label matching customerlabel)
+      // Stage 1: Exact target key matching
       for (const h of headers) {
         const norm = normalize(h);
         for (const key of Object.keys(ALIAS_GROUPS)) {
@@ -336,7 +341,7 @@ export default function InboxPage() {
         }
       }
 
-      // Pass 2: alias list matching
+      // Stage 2: Expanded alias list matching
       for (const h of headers) {
         if (mapping[h]) continue;
         const norm = normalize(h);
@@ -367,7 +372,74 @@ export default function InboxPage() {
         }
       }
 
-      // Add temporary debug logging as required
+      // Stage 3: Fuzzy / Partial substring matching
+      if (!mappedSchemaKeys.has('content')) {
+        const contentKeywords = ['review', 'feedback', 'comment', 'text', 'message', 'desc', 'opinion', 'tweet', 'post'];
+        for (const h of headers) {
+          if (mapping[h]) continue;
+          const norm = normalize(h);
+          if (contentKeywords.some(kw => norm.includes(kw))) {
+            mapping[h] = 'content';
+            mappedSchemaKeys.add('content');
+            break;
+          }
+        }
+      }
+
+      const otherKeywords: Record<string, string[]> = {
+        channel: ['channel', 'source', 'platform', 'site', 'medium'],
+        company: ['company', 'brand', 'org', 'vendor', 'airline', 'product', 'business'],
+        customer_label: ['customer', 'user', 'author', 'client', 'reviewer', 'profile'],
+        country: ['country', 'location', 'region', 'nation']
+      };
+
+      for (const [key, keywords] of Object.entries(otherKeywords)) {
+        if (mappedSchemaKeys.has(key)) continue;
+        for (const h of headers) {
+          if (mapping[h]) continue;
+          const norm = normalize(h);
+          if (keywords.some(kw => norm.includes(kw))) {
+            mapping[h] = key;
+            mappedSchemaKeys.add(key);
+            break;
+          }
+        }
+      }
+
+      // Stage 4: Longest Text Column Heuristic (Fallback for content)
+      if (!mappedSchemaKeys.has('content') && rows.length > 1) {
+        let longestCol: string | null = null;
+        let maxAvgLength = 0;
+
+        for (let colIdx = 0; colIdx < headers.length; colIdx++) {
+          const h = headers[colIdx];
+          if (mapping[h]) continue;
+
+          let totalLength = 0;
+          let count = 0;
+
+          for (const row of rows.slice(1, 20)) {
+            const val = row[colIdx];
+            if (val && typeof val === 'string') {
+              totalLength += val.trim().length;
+              count++;
+            }
+          }
+
+          const avgLen = count > 0 ? totalLength / count : 0;
+          if (avgLen > maxAvgLength) {
+            maxAvgLength = avgLen;
+            longestCol = h;
+          }
+        }
+
+        if (longestCol && maxAvgLength >= 5) {
+          mapping[longestCol] = 'content';
+          mappedSchemaKeys.add('content');
+        }
+      }
+
+      // Debug logging
       console.log("Parsed Headers:\n", JSON.stringify(headers, null, 2));
       console.log("Detected Mapping:\n", JSON.stringify(mapping, null, 2));
       console.log("First Parsed Row:\n", JSON.stringify(rows[1] || null, null, 2));
@@ -376,8 +448,8 @@ export default function InboxPage() {
       const hasContentHeader = mappedSchemaKeys.has('content');
 
       if (!hasContentHeader) {
-        const supportedAliases = ['content', 'feedback', 'review', 'review_text', 'reviewText', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedback_text'];
-        setCsvError(`No feedback content column was detected.\n\nDetected columns:\n${detectedColumns.length > 0 ? detectedColumns.join('\n') : 'None'
+        const supportedAliases = ['content', 'feedback', 'review', 'review_text', 'reviewText', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedback_text', 'review_body', 'review_content', 'customer_feedback', 'comments'];
+        setCsvError(`No suitable feedback text column could be detected in the provided dataset.\n\nDetected columns:\n${detectedColumns.length > 0 ? detectedColumns.join('\n') : 'None'
           }\n\nSupported aliases:\n${supportedAliases.join(', ')}`);
         return;
       }

@@ -29,7 +29,10 @@ const RelaxedImportSchema = z.object({
   ).min(1, 'At least one item required').max(500, 'Maximum 500 items per import'),
 });
 
-function detectHeaderMapping(headers: string[]): { mapping: Record<string, string>; detectedColumns: string[] } {
+function detectHeaderMapping(
+  headers: string[],
+  sampleRows: Record<string, any>[] = []
+): { mapping: Record<string, string>; detectedColumns: string[] } {
   const mapping: Record<string, string> = {};
   const schemaLabelMap: Record<string, string> = {
     content: 'Content',
@@ -42,23 +45,28 @@ function detectHeaderMapping(headers: string[]): { mapping: Record<string, strin
   };
 
   const ALIAS_GROUPS: Record<string, string[]> = {
-    content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext'],
-    channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application'],
-    company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'app'],
-    customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client'],
-    country: ['country', 'location', 'region', 'nation', 'state', 'city'],
+    content: [
+      'content', 'feedback', 'review', 'reviewtext', 'reviewbody', 'reviewcontent',
+      'customerfeedback', 'text', 'message', 'comment', 'comments', 'body', 'description',
+      'tweet', 'post', 'complaint', 'feedbacktext', 'summary', 'opinion', 'statement',
+      'caption', 'ticketcontent', 'userreview', 'userfeedback'
+    ],
+    channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application', 'app', 'store', 'site'],
+    company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'business', 'seller'],
+    customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client', 'reviewer', 'profile', 'handle'],
+    country: ['country', 'location', 'region', 'nation', 'state', 'city', 'place', 'locale'],
     sentiment: ['sentiment', 'rating', 'score', 'stars', 'priorityscore'],
     status: ['status', 'state']
   };
 
   const mappedSchemaKeys = new Set<string>();
-  const normalize = (str: string) => str.toLowerCase().replace(/[-_\s\.]+/g, '');
+  const normalize = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-  // Pass 1: exact schema key matching
+  // 1. Exact target key matching
   for (const h of headers) {
     const norm = normalize(h);
     for (const key of Object.keys(ALIAS_GROUPS)) {
-      if (norm === key) {
+      if (norm === normalize(key)) {
         mapping[h] = key;
         mappedSchemaKeys.add(key);
         break;
@@ -66,7 +74,7 @@ function detectHeaderMapping(headers: string[]): { mapping: Record<string, strin
     }
   }
 
-  // Pass 2: alias list matching
+  // 2. Expanded alias list matching
   for (const h of headers) {
     if (mapping[h]) continue;
     const norm = normalize(h);
@@ -97,6 +105,71 @@ function detectHeaderMapping(headers: string[]): { mapping: Record<string, strin
     }
   }
 
+  // 3. Fuzzy / Partial substring matching
+  if (!mappedSchemaKeys.has('content')) {
+    const contentKeywords = ['review', 'feedback', 'comment', 'text', 'message', 'desc', 'opinion', 'tweet', 'post'];
+    for (const h of headers) {
+      if (mapping[h]) continue;
+      const norm = normalize(h);
+      if (contentKeywords.some(kw => norm.includes(kw))) {
+        mapping[h] = 'content';
+        mappedSchemaKeys.add('content');
+        break;
+      }
+    }
+  }
+
+  const otherKeywords: Record<string, string[]> = {
+    channel: ['channel', 'source', 'platform', 'site', 'medium'],
+    company: ['company', 'brand', 'org', 'vendor', 'airline', 'product', 'business'],
+    customer_label: ['customer', 'user', 'author', 'client', 'reviewer', 'profile'],
+    country: ['country', 'location', 'region', 'nation']
+  };
+
+  for (const [key, keywords] of Object.entries(otherKeywords)) {
+    if (mappedSchemaKeys.has(key)) continue;
+    for (const h of headers) {
+      if (mapping[h]) continue;
+      const norm = normalize(h);
+      if (keywords.some(kw => norm.includes(kw))) {
+        mapping[h] = key;
+        mappedSchemaKeys.add(key);
+        break;
+      }
+    }
+  }
+
+  // 4. Longest Text Column Heuristic (Fallback for content)
+  if (!mappedSchemaKeys.has('content') && sampleRows.length > 0) {
+    let longestCol: string | null = null;
+    let maxAvgLength = 0;
+
+    for (const h of headers) {
+      if (mapping[h]) continue;
+      let totalLength = 0;
+      let count = 0;
+
+      for (const row of sampleRows.slice(0, 20)) {
+        const val = row[h];
+        if (val && typeof val === 'string') {
+          totalLength += val.trim().length;
+          count++;
+        }
+      }
+
+      const avgLen = count > 0 ? totalLength / count : 0;
+      if (avgLen > maxAvgLength) {
+        maxAvgLength = avgLen;
+        longestCol = h;
+      }
+    }
+
+    if (longestCol && maxAvgLength >= 5) {
+      mapping[longestCol] = 'content';
+      mappedSchemaKeys.add('content');
+    }
+  }
+
   const detectedColumns = Object.entries(mapping).map(([h, key]) => `${h} → ${schemaLabelMap[key]}`);
   return { mapping, detectedColumns };
 }
@@ -116,7 +189,7 @@ export async function POST(req: Request) {
   });
 
   const firstItemKeys = items.length > 0 ? Object.keys(items[0]) : [];
-  const { mapping: rawMapping } = detectHeaderMapping(firstItemKeys);
+  const { mapping: rawMapping } = detectHeaderMapping(firstItemKeys, items);
   const schemaLabelMap: Record<string, string> = {
     content: 'Content',
     channel: 'Channel',
