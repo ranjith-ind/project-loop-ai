@@ -238,31 +238,89 @@ export default function InboxPage() {
 
       const lines = csvText.trim().split('\n');
       if (lines.length < 1) {
-        setCsvError("Required columns missing. Expected at least Content and Channel.");
+        setCsvError("No feedback content column was detected.\nDetected columns: None\nSupported aliases: content, feedback, review, review_text, reviewText, text, message, comment, body, description, tweet, post, complaint, feedback_text");
         return;
       }
 
       const headers = lines[0].split(',').map(h => h.trim().replace(/^"|"$/g, ''));
-      
-      const ALIAS_MAP: Record<string, string> = {
-        content: 'content', feedback: 'content', review: 'content', description: 'content', text: 'content',
-        company: 'company', organization: 'company', brand: 'company',
-        customer_label: 'customer_label', customer: 'customer_label', customer_name: 'customer_label', customername: 'customer_label',
-        customerlabel: 'customer_label', customerLabel: 'customer_label',
-        channel: 'channel', source: 'channel', platform: 'channel',
-        country: 'country', location: 'country',
-        source_ref: 'source_ref', sourceref: 'source_ref', 'source-ref': 'source_ref', sourceRef: 'source_ref',
-        tags: 'tags',
-        priority: 'priority',
-        status: 'status'
+
+      // Intelligent header mapping detection
+      const ALIAS_GROUPS: Record<string, string[]> = {
+        content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext'],
+        channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application'],
+        company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'app'],
+        customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client'],
+        country: ['country', 'location', 'region', 'nation', 'state', 'city'],
+        sentiment: ['sentiment', 'rating', 'score', 'stars', 'priorityscore'],
+        status: ['status', 'state']
       };
 
-      const mappedHeaderKeys = headers.map(h => ALIAS_MAP[h.toLowerCase()]).filter(Boolean);
-      const hasContentHeader = mappedHeaderKeys.includes('content');
-      const hasChannelHeader = mappedHeaderKeys.includes('channel');
+      const schemaLabelMap: Record<string, string> = {
+        content: 'Content',
+        channel: 'Channel',
+        company: 'Company',
+        customer_label: 'Customer Label',
+        country: 'Country',
+        sentiment: 'Sentiment',
+        status: 'Status'
+      };
 
-      if (!hasContentHeader || !hasChannelHeader) {
-        setCsvError("Required columns missing. Expected at least Content and Channel.");
+      const mapping: Record<string, string> = {};
+      const mappedSchemaKeys = new Set<string>();
+
+      const normalize = (str: string) => str.toLowerCase().replace(/[-_\s\.]+/g, '');
+
+      // Pass 1: exact schema key name matching
+      for (const h of headers) {
+        const norm = normalize(h);
+        for (const key of Object.keys(ALIAS_GROUPS)) {
+          if (norm === key) {
+            mapping[h] = key;
+            mappedSchemaKeys.add(key);
+            break;
+          }
+        }
+      }
+
+      // Pass 2: alias list matching
+      for (const h of headers) {
+        if (mapping[h]) continue;
+        const norm = normalize(h);
+
+        let bestKey: string | null = null;
+        let highestConfidence = 0;
+
+        for (const [key, aliases] of Object.entries(ALIAS_GROUPS)) {
+          if (mappedSchemaKeys.has(key)) continue;
+
+          if (aliases.includes(norm)) {
+            let confidence = 0.8;
+            if (norm === 'state') {
+              if (key === 'country') confidence = 0.85;
+              if (key === 'status') confidence = 0.7;
+            }
+
+            if (confidence > highestConfidence) {
+              highestConfidence = confidence;
+              bestKey = key;
+            }
+          }
+        }
+
+        if (bestKey) {
+          mapping[h] = bestKey;
+          mappedSchemaKeys.add(bestKey);
+        }
+      }
+
+      const detectedColumns = Object.entries(mapping).map(([h, key]) => `${h} → ${schemaLabelMap[key]}`);
+      const hasContentHeader = mappedSchemaKeys.has('content');
+
+      if (!hasContentHeader) {
+        const supportedAliases = ['content', 'feedback', 'review', 'review_text', 'reviewText', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedback_text'];
+        setCsvError(`No feedback content column was detected.\n\nDetected columns:\n${
+          detectedColumns.length > 0 ? detectedColumns.join('\n') : 'None'
+        }\n\nSupported aliases:\n${supportedAliases.join(', ')}`);
         return;
       }
 
@@ -272,7 +330,7 @@ export default function InboxPage() {
         const obj: any = {};
         
         headers.forEach((h, i) => {
-          const mappedKey = ALIAS_MAP[h.toLowerCase()];
+          const mappedKey = mapping[h];
           if (mappedKey) {
             obj[mappedKey] = values[i] || '';
           }
@@ -311,7 +369,7 @@ export default function InboxPage() {
       }).filter(Boolean);
 
       if (items.length === 0) {
-        setCsvError("Required columns missing. Expected at least Content and Channel.");
+        setCsvError("No feedback content column was detected.\nDetected columns: None\nSupported aliases: content, feedback, review, review_text, reviewText, text, message, comment, body, description, tweet, post, complaint, feedback_text");
         return;
       }
       
@@ -329,7 +387,7 @@ export default function InboxPage() {
         setCsvError(err.error || 'Import failed');
       }
     } catch (e) {
-      setCsvError('Required columns missing. Expected at least Content and Channel.');
+      setCsvError('Required columns missing. Expected at least Content.');
     } finally {
       setCsvImporting(false);
     }

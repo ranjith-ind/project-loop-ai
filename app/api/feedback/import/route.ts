@@ -29,6 +29,78 @@ const RelaxedImportSchema = z.object({
   ).min(1, 'At least one item required').max(500, 'Maximum 500 items per import'),
 });
 
+function detectHeaderMapping(headers: string[]): { mapping: Record<string, string>; detectedColumns: string[] } {
+  const mapping: Record<string, string> = {};
+  const schemaLabelMap: Record<string, string> = {
+    content: 'Content',
+    channel: 'Channel',
+    company: 'Company',
+    customer_label: 'Customer Label',
+    country: 'Country',
+    sentiment: 'Sentiment',
+    status: 'Status'
+  };
+
+  const ALIAS_GROUPS: Record<string, string[]> = {
+    content: ['content', 'feedback', 'review', 'reviewtext', 'text', 'message', 'comment', 'body', 'description', 'tweet', 'post', 'complaint', 'feedbacktext'],
+    channel: ['channel', 'source', 'platform', 'origin', 'medium', 'application'],
+    company: ['company', 'organization', 'organisation', 'brand', 'vendor', 'product', 'airline', 'app'],
+    customer_label: ['customer', 'customerlabel', 'customername', 'username', 'user', 'author', 'client'],
+    country: ['country', 'location', 'region', 'nation', 'state', 'city'],
+    sentiment: ['sentiment', 'rating', 'score', 'stars', 'priorityscore'],
+    status: ['status', 'state']
+  };
+
+  const mappedSchemaKeys = new Set<string>();
+  const normalize = (str: string) => str.toLowerCase().replace(/[-_\s\.]+/g, '');
+
+  // Pass 1: exact schema key matching
+  for (const h of headers) {
+    const norm = normalize(h);
+    for (const key of Object.keys(ALIAS_GROUPS)) {
+      if (norm === key) {
+        mapping[h] = key;
+        mappedSchemaKeys.add(key);
+        break;
+      }
+    }
+  }
+
+  // Pass 2: alias list matching
+  for (const h of headers) {
+    if (mapping[h]) continue;
+    const norm = normalize(h);
+
+    let bestKey: string | null = null;
+    let highestConfidence = 0;
+
+    for (const [key, aliases] of Object.entries(ALIAS_GROUPS)) {
+      if (mappedSchemaKeys.has(key)) continue;
+
+      if (aliases.includes(norm)) {
+        let confidence = 0.8;
+        if (norm === 'state') {
+          if (key === 'country') confidence = 0.85;
+          if (key === 'status') confidence = 0.7;
+        }
+
+        if (confidence > highestConfidence) {
+          highestConfidence = confidence;
+          bestKey = key;
+        }
+      }
+    }
+
+    if (bestKey) {
+      mapping[h] = bestKey;
+      mappedSchemaKeys.add(bestKey);
+    }
+  }
+
+  const detectedColumns = Object.entries(mapping).map(([h, key]) => `${h} → ${schemaLabelMap[key]}`);
+  return { mapping, detectedColumns };
+}
+
 export async function POST(req: Request) {
   const session = await getSession();
   const guard = requireRole(session, ['ADMIN', 'ANALYST']);
@@ -43,50 +115,59 @@ export async function POST(req: Request) {
     select: { name: true },
   });
 
-  const results = { imported: 0, failed: 0, errors: [] as string[] };
+  const firstItemKeys = items.length > 0 ? Object.keys(items[0]) : [];
+  const { mapping: rawMapping } = detectHeaderMapping(firstItemKeys);
+  const schemaLabelMap: Record<string, string> = {
+    content: 'Content',
+    channel: 'Channel',
+    company: 'Company',
+    customer_label: 'Customer Label',
+    country: 'Country',
+    sentiment: 'Sentiment',
+    status: 'Status'
+  };
+  const detectedMappingDisplay: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawMapping)) {
+    detectedMappingDisplay[k] = schemaLabelMap[v];
+  }
+
+  const results = { imported: 0, failed: 0, errors: [] as string[], mapping: detectedMappingDisplay };
 
   for (const item of items) {
     try {
       const record = item as Record<string, any>;
-      
-      // Resolve aliases using case-insensitive checks
-      const findVal = (keys: string[]): any => {
-        for (const k of keys) {
-          const val = record[k] ?? record[k.charAt(0).toUpperCase() + k.slice(1)] ?? record[k.toLowerCase()];
-          if (val !== undefined && val !== null) return val;
-        }
-        return undefined;
-      };
+
+      // Resolve attributes using header mapping
+      const mapped: Record<string, any> = {};
+      for (const [rawKey, schemaKey] of Object.entries(rawMapping)) {
+        mapped[schemaKey] = record[rawKey];
+      }
 
       // 1. Content: required
-      const content = findVal(['content', 'feedback', 'review', 'description', 'text']);
+      const content = mapped.content;
       if (!content || !String(content).trim()) {
         results.failed++;
-        results.errors.push("Required columns missing. Expected at least Content and Channel.");
+        results.errors.push("No feedback content column was detected.");
         continue;
       }
 
       // 2. Channel: required (default to "Unknown" if missing)
-      const rawChannel = findVal(['channel', 'source', 'platform']);
-      const channel = (rawChannel !== undefined && rawChannel !== null && String(rawChannel).trim()) ? String(rawChannel).trim() : 'Unknown';
+      const channel = (mapped.channel !== undefined && mapped.channel !== null && String(mapped.channel).trim()) ? String(mapped.channel).trim() : 'Unknown';
 
       // 3. Company: default to ""
-      const rawCompany = findVal(['company', 'organization', 'brand']);
-      const company = (rawCompany !== undefined && rawCompany !== null) ? String(rawCompany).trim() : '';
+      const company = (mapped.company !== undefined && mapped.company !== null) ? String(mapped.company).trim() : '';
 
       // 4. Customer label: default to ""
-      const rawCustomer = findVal(['customer_label', 'customer', 'customer_name', 'customername', 'customerlabel', 'customerLabel']);
-      const customerLabel = (rawCustomer !== undefined && rawCustomer !== null) ? String(rawCustomer).trim() : '';
+      const customerLabel = (mapped.customer_label !== undefined && mapped.customer_label !== null) ? String(mapped.customer_label).trim() : '';
 
       // 5. Country: default to null
-      const rawCountry = findVal(['country', 'location']);
-      const country = (rawCountry !== undefined && rawCountry !== null && String(rawCountry).trim()) ? String(rawCountry).trim() : null;
+      const country = (mapped.country !== undefined && mapped.country !== null && String(mapped.country).trim()) ? String(mapped.country).trim() : null;
 
       // 6. Optional parameters pass-through
-      const sourceRef = findVal(['source_ref', 'sourceref', 'sourceRef']) || null;
-      const priority = findVal(['priority']) || 'MEDIUM';
-      const status = findVal(['status']) || 'NEW';
-      const rawTags = findVal(['tags']);
+      const sourceRef = record.source_ref || record.sourceRef || null;
+      const priority = mapped.sentiment !== undefined ? 'MEDIUM' : (record.priority || 'MEDIUM');
+      const status = mapped.status !== undefined && mapped.status !== null ? String(mapped.status).trim() : (record.status || 'NEW');
+      const rawTags = record.tags;
       let tagsArr: string[] = [];
       if (rawTags) {
         if (Array.isArray(rawTags)) {
