@@ -120,11 +120,16 @@ export async function semanticSearch(
     console.error('[semanticSearch] Self-healing check error', e);
   }
 
-  // ─── QUERY EXPANSION & VECTOR RETRIEVAL ───────────────────────────────────
-  let expandedQuery = query;
+  // ─── QUERY INTENT DETECTION & EXPANSION ─────────────────────────────────
   const lowerQ = query.toLowerCase();
-  if (lowerQ.includes('complain') || lowerQ.includes('issue') || lowerQ.includes('frustrat') || lowerQ.includes('problem') || lowerQ.includes('bad') || lowerQ.includes('negative')) {
+  const isNegativeQuery = ['complain', 'problem', 'issue', 'bug', 'slow', 'error', 'failure', 'broken', 'frustrat', 'bad', 'negative', 'pain', 'worst', 'fail'].some(kw => lowerQ.includes(kw));
+  const isPositiveQuery = ['positive', 'happy', 'love', 'good', 'great', 'praise', 'awesome', 'best', 'like'].some(kw => lowerQ.includes(kw));
+
+  let expandedQuery = query;
+  if (isNegativeQuery) {
     expandedQuery += ' confusing broken fail slow error crash bug problem complaint negative bad';
+  } else if (isPositiveQuery) {
+    expandedQuery += ' great awesome love excellent happy positive good satisfied praise';
   } else if (lowerQ.includes('summar') || lowerQ.includes('overview') || lowerQ.includes('feedback') || lowerQ.includes('common') || lowerQ.includes('trend')) {
     expandedQuery += ' onboarding UI billing performance speed support security feature usability';
   }
@@ -146,6 +151,7 @@ export async function semanticSearch(
           sentiment: true,
           sentimentScore: true,
           featureArea: true,
+          priority: true,
         },
       },
     },
@@ -165,11 +171,26 @@ export async function semanticSearch(
 
     const primaryScore = cosineSimilarity(queryVector, storedVector);
     const expandedScore = cosineSimilarity(expandedVector, storedVector);
-    const score = Math.max(primaryScore, expandedScore);
+    let baseScore = Math.max(primaryScore, expandedScore);
 
-    if (score >= minScore) {
+    // Intent & Sentiment Boosting
+    let sentimentBoost = 0;
+    if (isNegativeQuery && row.feedback.sentiment === 'NEG') {
+      sentimentBoost += 0.25;
+    } else if (isPositiveQuery && row.feedback.sentiment === 'POS') {
+      sentimentBoost += 0.25;
+    }
+
+    // Priority Boosting
+    let priorityBoost = 0;
+    if (row.feedback.priority === 'CRITICAL') priorityBoost += 0.10;
+    else if (row.feedback.priority === 'HIGH') priorityBoost += 0.05;
+
+    const finalScore = baseScore + sentimentBoost + priorityBoost;
+
+    if (finalScore >= minScore) {
       scored.push({
-        score,
+        score: finalScore,
         feedback: {
           id: row.feedback.id,
           content: row.feedback.content,
@@ -177,23 +198,33 @@ export async function semanticSearch(
           sentiment: row.feedback.sentiment,
           sentimentScore: row.feedback.sentimentScore,
           featureArea: row.feedback.featureArea,
-          score: parseFloat(score.toFixed(3)),
+          score: parseFloat(finalScore.toFixed(3)),
         },
       });
     }
   }
 
-  scored.sort((a, b) => b.score - a.score);
+  // Multi-tier sort: Sentiment match first when intent is clear, then by score descending
+  scored.sort((a, b) => {
+    if (isNegativeQuery) {
+      const aIsNeg = a.feedback.sentiment === 'NEG' ? 1 : 0;
+      const bIsNeg = b.feedback.sentiment === 'NEG' ? 1 : 0;
+      if (aIsNeg !== bIsNeg) return bIsNeg - aIsNeg;
+    } else if (isPositiveQuery) {
+      const aIsPos = a.feedback.sentiment === 'POS' ? 1 : 0;
+      const bIsPos = b.feedback.sentiment === 'POS' ? 1 : 0;
+      if (aIsPos !== bIsPos) return bIsPos - aIsPos;
+    }
+    return b.score - a.score;
+  });
 
   // ─── HYBRID FALLBACK ────────────────────────────────────────────────────────
-  // If vector matching yields zero items (e.g. query uses abstract meta-words without direct token overlap),
-  // retrieve top workspace feedback records so Ask LOOP ALWAYS receives grounded evidence.
   if (scored.length === 0) {
     console.log(`[semanticSearch] Vector search returned 0 items for workspace ${workspaceId}. Applying hybrid fallback.`);
     const fallbackFeedback = await db.feedback.findMany({
       where: { workspaceId },
       orderBy: [
-        { sentimentScore: 'asc' },
+        { sentimentScore: isNegativeQuery ? 'asc' : 'desc' },
         { createdAt: 'desc' },
       ],
       take: topK,

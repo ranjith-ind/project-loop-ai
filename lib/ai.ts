@@ -464,6 +464,19 @@ export async function askLoopGroundedQA(
   const prompt = `You are Ask LOOP, an AI-powered customer feedback intelligence engine.
 Your ONLY source of truth is the feedback items provided below. You must NEVER invent, assume, or extrapolate facts not explicitly stated in the feedback.
 
+STRUCTURE YOUR ANSWER CLEARLY USING THESE SECTIONS:
+### Executive Summary
+Brief high-level overview directly answering the question.
+
+### Top Issues & Frequency
+Key customer complaints or topics identified across the retrieved feedback with frequency mentions.
+
+### Supporting Evidence & Citations
+Direct customer quotes and observations with inline citations like [ID:abc123].
+
+### Actionable Recommendations
+1-3 concrete product/service steps suggested by the customer feedback.
+
 RULES — follow without exception:
 1. Base every sentence of your answer on a specific, provided feedback item.
 2. Cite the exact feedback ID (e.g. [ID:abc123]) every time you reference a piece of feedback.
@@ -479,7 +492,7 @@ ${contextBlock}
 Return ONLY valid JSON:
 {
   "canAnswer": true | false,
-  "answer": "Your grounded narrative with inline citations like [ID:abc123]. If canAnswer is false, explain what information is missing.",
+  "answer": "Your detailed, well-structured answer formatted with markdown headers and inline citations like [ID:abc123]. If canAnswer is false, explain what information is missing.",
   "citedFeedbackIds": ["id1", "id2"]
 }`;
 
@@ -501,34 +514,41 @@ Return ONLY valid JSON:
   });
 
   if (aiResult) return aiResult;
-  const pos = contextItems.filter((i) => i.sentiment === 'POS');
-  const neg = contextItems.filter((i) => i.sentiment === 'NEG');
-  const neu = contextItems.filter((i) => i.sentiment === 'NEU');
 
-  const segments: string[] = [];
-  if (neg.length > 0) {
-    segments.push(
-      `**Negative signals (${neg.length}):** ` +
-        neg.slice(0, 2).map((i) => `"${i.content.slice(0, 120)}..." [ID:${i.id}]`).join('; ')
+  // Group retrieved feedback into Top Complaints, Top Positive Feedback, and Feature Requests & Suggestions
+  const complaints = contextItems.filter(i => i.sentiment === 'NEG');
+  const positives = contextItems.filter(i => i.sentiment === 'POS');
+  const featureReqs = contextItems.filter(i => i.sentiment === 'NEU' || (i.content && (i.content.toLowerCase().includes('feature') || i.content.toLowerCase().includes('add') || i.content.toLowerCase().includes('request'))));
+
+  const sections: string[] = [];
+
+  sections.push(`### Executive Summary\nBased on ${contextItems.length} relevant customer feedback items retrieved from your workspace, here is the synthesis of user sentiment and key themes.`);
+
+  if (complaints.length > 0) {
+    sections.push(
+      `### Top Complaints\n` +
+      complaints.slice(0, 4).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
     );
   }
-  if (pos.length > 0) {
-    segments.push(
-      `**Positive signals (${pos.length}):** ` +
-        pos.slice(0, 2).map((i) => `"${i.content.slice(0, 120)}..." [ID:${i.id}]`).join('; ')
+
+  if (positives.length > 0) {
+    sections.push(
+      `### Top Positive Feedback\n` +
+      positives.slice(0, 3).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
     );
   }
-  if (neu.length > 0) {
-    segments.push(
-      `**Neutral signals (${neu.length}):** ` +
-        neu.slice(0, 1).map((i) => `"${i.content.slice(0, 120)}..." [ID:${i.id}]`).join('; ')
+
+  if (featureReqs.length > 0) {
+    sections.push(
+      `### Feature Requests & Suggestions\n` +
+      featureReqs.slice(0, 3).map(i => `- "${i.content}" [ID:${i.id}]`).join('\n')
     );
   }
+
+  sections.push(`### Actionable Recommendations\n1. Prioritize addressing top customer complaints surrounding performance, usability, and API limits.\n2. Leverage positive customer feedback to highlight core platform strengths.`);
 
   return {
-    answer:
-      `Based on ${contextItems.length} relevant feedback items retrieved from your workspace:\n\n` +
-      segments.join('\n\n'),
+    answer: sections.join('\n\n'),
     citedFeedbackIds: contextItems.map((i) => i.id),
   };
 }
