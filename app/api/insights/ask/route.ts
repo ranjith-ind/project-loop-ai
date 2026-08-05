@@ -20,8 +20,17 @@ export async function POST(req: Request) {
     }
     const { question } = parsed.data;
 
+    const feedbackCount = await db.feedback.count({ where: { workspaceId: session.workspaceId } });
+    const embeddingCount = await db.embedding.count({ where: { feedback: { workspaceId: session.workspaceId } } });
+
     // 3. Semantic retrieval — workspace-scoped, similarity-filtered, top 5 results.
-    const topMatches = await semanticSearch(question, session.workspaceId, 5, 0.05);
+    const topMatches = await semanticSearch(question, session.workspaceId, 5, 0.01);
+
+    console.log(`[Ask LOOP Debug] Workspace ID: ${session.workspaceId}`);
+    console.log(`[Ask LOOP Debug] Feedback Count: ${feedbackCount}`);
+    console.log(`[Ask LOOP Debug] Embedding Count: ${embeddingCount}`);
+    console.log(`[Ask LOOP Debug] Retrieved Matches: ${topMatches.length}`);
+    console.log(`[Ask LOOP Debug] Similarity Scores:`, topMatches.map(m => ({ id: m.id, score: m.score })));
 
     // 4. Hard gate: NEVER answer without retrieved context.
     //    If semantic search returns nothing (no workspace embeddings, or no items
