@@ -9,8 +9,7 @@ Designed using a modern multi-tenant architecture, Project LOOP enables organiza
 # 🌐 Live Demo
 
 **Production:**  
-https://YOUR-VERCEL-URL.vercel.app
-
+https://project-loop-ai-7kwh-nnlqr0iw5-genesis-x.vercel.app/
 **GitHub Repository:**  
 https://github.com/ranjith-ind/project-loop-ai
 
