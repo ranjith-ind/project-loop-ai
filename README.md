@@ -3,17 +3,21 @@
 Project LOOP is an enterprise-grade AI-powered Customer Feedback Intelligence platform built for SaaS organizations to centralize, analyze, and act on customer feedback from multiple channels. The platform leverages Artificial Intelligence to automatically classify customer sentiment, identify recurring themes, perform semantic search, answer natural language questions over customer feedback, and generate executive-ready Voice of Customer (VoC) reports.
 
 Designed using a modern multi-tenant architecture, Project LOOP enables organizations to securely manage workspace-specific feedback while providing role-based collaboration for administrators, analysts, and business stakeholders.
+<div align="center">
+
+# 🚀 PROJECT LOOP
+### AI-Powered Customer Feedback Intelligence Platform
+
+Turn customer feedback into actionable business insights.
+
+[🌐 Live Demo](https://project-loop-ai-7kwh-nnlqr0iw5-genesis-x.vercel.app/) • [📂 GitHub Repository](https://github.com/ranjith-ind/project-loop-ai)
+
+</div>
 
 ---
-
-# 🌐 Live Demo
-
-**Production:**  
-https://project-loop-ai-7kwh-nnlqr0iw5-genesis-x.vercel.app/
-**GitHub Repository:**  
-https://github.com/ranjith-ind/project-loop-ai
-
 ---
+
+
 
 # ✨ Key Features
 
