@@ -48,6 +48,20 @@ flowchart TD
     K --> L[AI Feedback Assistant]
     I --> M[Voice of Customer Reports]
 ```
+## 🧪 Sample AI Evaluation
+
+Project LOOP is designed to analyze customer
+feedback across different sentiment categories.
+
+| Test Case | Expected Sentiment | Theme |
+|---|---|---|
+| Positive feedback | Positive | Customer Support |
+| App crash complaint | Negative | Stability |
+| Dark mode request | Neutral | Feature Request |
+| Good UI, slow app | Mixed | UI & Performance |
+
+*Note: These are illustrative test cases, not measured
+model performance results.*
 
 ## 💬 Ask LOOP (Grounded AI Assistant)
 
