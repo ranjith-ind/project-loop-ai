@@ -47,6 +47,7 @@ flowchart TD
     I --> K[Semantic Search & RAG]
     K --> L[AI Feedback Assistant]
     I --> M[Voice of Customer Reports]
+```
 
 ## 💬 Ask LOOP (Grounded AI Assistant)
 
