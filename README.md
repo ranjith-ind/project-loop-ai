@@ -29,6 +29,24 @@ Turn customer feedback into actionable business insights.
 - Intelligent theme extraction using Google Gemini AI
 
 ---
+## 🏗️ System Architecture
+
+```mermaid
+flowchart TD
+    A[Customer Feedback Sources] --> B[CSV Upload]
+    B --> C[Next.js Application]
+    C --> D[Authentication & Validation]
+    D --> E[Feedback Processing]
+    E --> F[Sentiment Analysis]
+    E --> G[Feature Detection]
+    E --> H[Gemini AI Theme Extraction]
+    F --> I[Database]
+    G --> I
+    H --> I
+    I --> J[Analytics Dashboard]
+    I --> K[Semantic Search & RAG]
+    K --> L[AI Feedback Assistant]
+    I --> M[Voice of Customer Reports]
 
 ## 💬 Ask LOOP (Grounded AI Assistant)
 
